@@ -1,0 +1,51 @@
+"""SQLAlchemy table definitions (mirror of the Alembic migrations)."""
+from datetime import datetime
+
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class UserRow(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    display_name: Mapped[str] = mapped_column(String(100))
+    role: Mapped[str] = mapped_column(String(16))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    credits: Mapped[int] = mapped_column(Integer, default=0)
+    hours_earned: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class SlotRow(Base):
+    __tablename__ = "tutor_slots"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    tutor_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    course_code: Mapped[str] = mapped_column(String(16))
+    location: Mapped[str] = mapped_column(String(200))
+    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=15)
+    status: Mapped[str] = mapped_column(String(16), default="open")
+    version: Mapped[int] = mapped_column(Integer, default=1)  # added by migration 002
+
+
+class AppointmentRow(Base):
+    __tablename__ = "appointments"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    slot_id: Mapped[str] = mapped_column(ForeignKey("tutor_slots.id"))
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class IdempotencyRow(Base):
+    __tablename__ = "idempotency_records"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    idempotency_key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    operation: Mapped[str] = mapped_column(String(100))
+    status_code: Mapped[int] = mapped_column(Integer)
+    response_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
