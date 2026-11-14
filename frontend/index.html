@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LockIn - test console</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>LockIn</h1>
+    <p>Test console for the tutoring booking API. <a href="/docs" target="_blank">API docs</a></p>
+  </header>
+
+  <main>
+    <section id="login-panel" class="panel">
+      <h2>Sign in</h2>
+      <form id="login-form">
+        <label>Username <input id="username" value="student_a" autocomplete="username" required></label>
+        <label>Password <input id="password" type="password" value="lockin-demo" autocomplete="current-password" required></label>
+        <button type="submit">Sign in</button>
+      </form>
+      <p class="hint">Demo accounts: student_a … student_j, tutor_1, tutor_2.</p>
+    </section>
+
+    <section id="app-panel" hidden>
+      <div class="panel bar">
+        <div><strong id="who"></strong> <span id="role" class="tag"></span></div>
+        <div id="balance"></div>
+        <button id="logout" class="secondary">Sign out</button>
+      </div>
+
+      <div id="message" role="status" aria-live="polite" hidden></div>
+
+      <section class="panel" id="tutor-panel" hidden>
+        <h2>Publish a 15-minute slot</h2>
+        <form id="slot-form" class="row">
+          <label>Course <input id="course" placeholder="MATH 204" required></label>
+          <label>Location <input id="location" placeholder="Library, room 3" required></label>
+          <label>Start <input id="start" type="datetime-local" required></label>
+          <button type="submit">Publish slot</button>
+        </form>
+      </section>
+
+      <section class="panel">
+        <h2>Open slots</h2>
+        <form id="filter-form" class="row">
+          <label>Course <input id="filter-course" placeholder="MATH 204"></label>
+          <button type="submit" class="secondary">Filter</button>
+        </form>
+        <div id="slots" class="list"></div>
+      </section>
+
+      <section class="panel">
+        <h2 id="appointments-title">My appointments</h2>
+        <div id="appointments" class="list"></div>
+      </section>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
