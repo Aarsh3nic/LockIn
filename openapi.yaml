@@ -1,0 +1,979 @@
+openapi: 3.1.0
+info:
+  title: LockIn API
+  description: '
+
+    **LockIn** - Peer academic tutoring session booking API.
+
+
+    * Log in with `POST /auth/login`, then click **Authorize** and paste the `accessToken`.
+
+    * State-changing operations require an `Idempotency-Key` header.
+
+    * Errors use RFC 9457 `application/problem+json` with a stable `code`.
+
+    '
+  version: 1.0.0
+paths:
+  /auth/login:
+    post:
+      tags:
+      - auth
+      summary: Login
+      operationId: login_auth_login_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: invalid credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /users/me/credits:
+    get:
+      tags:
+      - users
+      summary: My Credits
+      operationId: my_credits_users_me_credits_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditsOut'
+        '401':
+          description: missing or invalid token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      security:
+      - HTTPBearer: []
+  /users/me/appointments:
+    get:
+      tags:
+      - users
+      summary: My Appointments
+      description: 'Students: their own bookings. Tutors: bookings made on their slots.'
+      operationId: my_appointments_users_me_appointments_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/AppointmentOut'
+                type: array
+                title: Response My Appointments Users Me Appointments Get
+        '401':
+          description: missing or invalid token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      security:
+      - HTTPBearer: []
+  /slots:
+    get:
+      tags:
+      - slots
+      summary: List Slots
+      description: Public listing of tutoring slots (no token needed).
+      operationId: list_slots_slots_get
+      parameters:
+      - name: courseCode
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 16
+          - type: 'null'
+          title: Coursecode
+      - name: location
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 200
+          - type: 'null'
+          title: Location
+      - name: startsAfter
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Startsafter
+      - name: startsBefore
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Startsbefore
+      - name: tutorId
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 32
+          - type: 'null'
+          title: Tutorid
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          description: open (default), booked or all
+          default: open
+          title: Status
+        description: open (default), booked or all
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SlotOut'
+                title: Response List Slots Slots Get
+        '422':
+          description: invalid filter
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      tags:
+      - slots
+      summary: Publish Slot
+      operationId: publish_slot_slots_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SlotCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotOut'
+        '401':
+          description: unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: not a tutor
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /slots/{slot_id}:
+    get:
+      tags:
+      - slots
+      summary: Get Slot
+      operationId: get_slot_slots__slot_id__get
+      parameters:
+      - name: slot_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Slot Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotOut'
+        '404':
+          description: slot not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - slots
+      summary: Edit Slot
+      operationId: edit_slot_slots__slot_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: slot_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Slot Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SlotUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotOut'
+        '401':
+          description: unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: not your slot
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: slot not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: slot already booked
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    delete:
+      tags:
+      - slots
+      summary: Delete Slot
+      operationId: delete_slot_slots__slot_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: slot_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Slot Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: not your slot
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: slot not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: slot already booked
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /slots/{slot_id}/appointments:
+    post:
+      tags:
+      - appointments
+      summary: Book Slot
+      description: Book a slot. State-changing and idempotent (see the Idempotency-Key
+        header).
+      operationId: book_slot_slots__slot_id__appointments_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: slot_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Slot Id
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          description: Unique client-generated key (e.g. a UUID). Retrying with the
+            same key never repeats the side effect; it replays the original response.
+          title: Idempotency-Key
+        description: Unique client-generated key (e.g. a UUID). Retrying with the
+          same key never repeats the side effect; it replays the original response.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/BookingRequest'
+              - type: 'null'
+              title: Body
+      responses:
+        '201':
+          description: Booked, or a replay of an identical earlier request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptOut'
+          headers:
+            Idempotent-Replayed:
+              description: '''true'' when this is a replayed response'
+              schema:
+                type: string
+        '400':
+          description: Idempotency-Key missing
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: not a student / studentId mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: slot not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: slot_already_booked, slot_in_past or insufficient_credits
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency-Key reused for a different request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /appointments/{appointment_id}/complete:
+    post:
+      tags:
+      - appointments
+      summary: Complete Appointment
+      description: 'Tutor marks the session as attended: credit transfer + hours counter.'
+      operationId: complete_appointment_appointments__appointment_id__complete_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: appointment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Appointment Id
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          description: Unique client-generated key (e.g. a UUID). Retrying with the
+            same key never repeats the side effect; it replays the original response.
+          title: Idempotency-Key
+        description: Unique client-generated key (e.g. a UUID). Retrying with the
+          same key never repeats the side effect; it replays the original response.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptOut'
+        '400':
+          description: Idempotency-Key missing
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: not the tutor of this session
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: appointment not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: appointment not confirmed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Idempotency-Key reused for a different request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /appointments/{appointment_id}:
+    delete:
+      tags:
+      - appointments
+      summary: Cancel Appointment
+      operationId: cancel_appointment_appointments__appointment_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: appointment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Appointment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptOut'
+        '401':
+          description: unauthenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: appointment belongs to someone else (IDOR defence)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: appointment not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: too_late_to_cancel (<24h) or not confirmed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    AppointmentOut:
+      properties:
+        appointmentId:
+          type: string
+          title: Appointmentid
+        slotId:
+          type: string
+          title: Slotid
+        status:
+          type: string
+          title: Status
+        course:
+          type: string
+          title: Course
+        studentId:
+          type: string
+          title: Studentid
+        studentName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Studentname
+        tutorName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tutorname
+        startTime:
+          type: string
+          format: date-time
+          title: Starttime
+        location:
+          type: string
+          title: Location
+      additionalProperties: false
+      type: object
+      required:
+      - appointmentId
+      - slotId
+      - status
+      - course
+      - studentId
+      - studentName
+      - tutorName
+      - startTime
+      - location
+      title: AppointmentOut
+    BookingRequest:
+      properties:
+        studentId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Studentid
+          description: Optional. If sent it MUST equal the token's user id.
+      additionalProperties: false
+      type: object
+      title: BookingRequest
+    CreditsOut:
+      properties:
+        userId:
+          type: string
+          title: Userid
+        displayName:
+          type: string
+          title: Displayname
+        role:
+          type: string
+          title: Role
+        credits:
+          type: integer
+          title: Credits
+        hoursEarned:
+          type: number
+          title: Hoursearned
+      additionalProperties: false
+      type: object
+      required:
+      - userId
+      - displayName
+      - role
+      - credits
+      - hoursEarned
+      title: CreditsOut
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    LoginRequest:
+      properties:
+        username:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Username
+        password:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: Password
+      additionalProperties: false
+      type: object
+      required:
+      - username
+      - password
+      title: LoginRequest
+    ProblemDetails:
+      properties:
+        type:
+          type: string
+          title: Type
+        title:
+          type: string
+          title: Title
+        status:
+          type: integer
+          title: Status
+        code:
+          type: string
+          title: Code
+        detail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Detail
+        instance:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Instance
+        errors:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          title: Errors
+      type: object
+      required:
+      - type
+      - title
+      - status
+      - code
+      title: ProblemDetails
+      description: RFC 9457 problem details.
+    ReceiptOut:
+      properties:
+        appointmentId:
+          type: string
+          title: Appointmentid
+        slotId:
+          type: string
+          title: Slotid
+        status:
+          type: string
+          title: Status
+        course:
+          type: string
+          title: Course
+      additionalProperties: false
+      type: object
+      required:
+      - appointmentId
+      - slotId
+      - status
+      - course
+      title: ReceiptOut
+    SlotCreate:
+      properties:
+        courseCode:
+          type: string
+          maxLength: 16
+          title: Coursecode
+          examples:
+          - MATH 204
+        location:
+          type: string
+          maxLength: 200
+          title: Location
+          examples:
+          - Library, room 3
+        startTime:
+          type: string
+          format: date-time
+          title: Starttime
+          examples:
+          - '2026-12-01T15:00:00Z'
+      additionalProperties: false
+      type: object
+      required:
+      - courseCode
+      - location
+      - startTime
+      title: SlotCreate
+    SlotOut:
+      properties:
+        id:
+          type: string
+          title: Id
+        tutorId:
+          type: string
+          title: Tutorid
+        tutorName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tutorname
+        courseCode:
+          type: string
+          title: Coursecode
+        location:
+          type: string
+          title: Location
+        startTime:
+          type: string
+          format: date-time
+          title: Starttime
+        durationMinutes:
+          type: integer
+          title: Durationminutes
+        status:
+          type: string
+          title: Status
+        version:
+          type: integer
+          title: Version
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      - tutorId
+      - tutorName
+      - courseCode
+      - location
+      - startTime
+      - durationMinutes
+      - status
+      - version
+      title: SlotOut
+    SlotUpdate:
+      properties:
+        location:
+          anyOf:
+          - type: string
+            maxLength: 200
+          - type: 'null'
+          title: Location
+        startTime:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Starttime
+      additionalProperties: false
+      type: object
+      title: SlotUpdate
+    TokenResponse:
+      properties:
+        accessToken:
+          type: string
+          title: Accesstoken
+        tokenType:
+          type: string
+          title: Tokentype
+          default: Bearer
+        expiresIn:
+          type: integer
+          title: Expiresin
+        userId:
+          type: string
+          title: Userid
+        displayName:
+          type: string
+          title: Displayname
+        role:
+          type: string
+          title: Role
+      additionalProperties: false
+      type: object
+      required:
+      - accessToken
+      - expiresIn
+      - userId
+      - displayName
+      - role
+      title: TokenResponse
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: JWT from POST /auth/login
+      scheme: bearer
+tags:
+- name: auth
+- name: users
+- name: slots
+- name: appointments
