@@ -1,0 +1,30 @@
+# docker compose up --build        -> API on http://localhost:8000 backed by PostgreSQL
+# Requires a .env file (cp .env.example .env). Compose reads it for the ${...} values below.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lockin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lockin}
+      POSTGRES_DB: ${POSTGRES_DB:-lockin}
+    volumes:
+      - lockin_pgdata:/var/lib/postgresql/data      # data survives restarts
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lockin} -d ${POSTGRES_DB:-lockin}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-lockin}:${POSTGRES_PASSWORD:-lockin}@db:5432/${POSTGRES_DB:-lockin}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-60}
+      SEED_PASSWORD: ${SEED_PASSWORD:-lockin-demo}
+    ports:
+      - "8000:8000"
+volumes:
+  lockin_pgdata:
