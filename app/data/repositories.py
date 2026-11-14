@@ -1,0 +1,215 @@
+"""Repositories: the ONLY place SQL / ORM statements live.
+
+They implement the ports declared in app/domain/ports.py and translate between
+ORM rows and pure domain objects.
+"""
+from __future__ import annotations
+
+from sqlalchemy import and_, select, update
+from sqlalchemy.orm import Session, aliased, sessionmaker
+
+from app.domain.models import (
+    Appointment, AppointmentStatus, AppointmentView, IdempotencyRecord, Role, SlotStatus,
+    TutorSlot, User, ensure_utc,
+)
+
+from .orm import AppointmentRow, IdempotencyRow, SlotRow, UserRow
+
+
+def _user(r: UserRow) -> User:
+    return User(r.id, r.username, r.display_name, Role(r.role), r.credits,
+                r.hours_earned, r.password_hash)
+
+
+def _slot(r: SlotRow, tutor_name: str | None = None) -> TutorSlot:
+    return TutorSlot(
+        id=r.id, tutor_id=r.tutor_id, course_code=r.course_code, location=r.location,
+        start_time=ensure_utc(r.start_time), status=SlotStatus(r.status), version=r.version,
+        duration_minutes=r.duration_minutes, tutor_name=tutor_name)
+
+
+def _appointment(r: AppointmentRow) -> Appointment:
+    return Appointment(r.id, r.slot_id, r.student_id, AppointmentStatus(r.status),
+                       ensure_utc(r.created_at))
+
+
+class SqlUserRepository:
+    def __init__(self, s: Session):
+        self.s = s
+
+    def get(self, user_id):
+        row = self.s.get(UserRow, user_id)
+        return _user(row) if row else None
+
+    def get_by_username(self, username):
+        row = self.s.scalars(select(UserRow).where(UserRow.username == username)).first()
+        return _user(row) if row else None
+
+    def debit_credits(self, user_id, amount):
+        # Atomic: the WHERE clause is the guard, so credits can never go negative.
+        res = self.s.execute(
+            update(UserRow).where(UserRow.id == user_id, UserRow.credits >= amount)
+            .values(credits=UserRow.credits - amount)
+            .execution_options(synchronize_session=False))
+        return res.rowcount == 1
+
+    def credit(self, user_id, credits, hours):
+        self.s.execute(
+            update(UserRow).where(UserRow.id == user_id)
+            .values(credits=UserRow.credits + credits, hours_earned=UserRow.hours_earned + hours)
+            .execution_options(synchronize_session=False))
+
+
+class SqlSlotRepository:
+    def __init__(self, s: Session):
+        self.s = s
+
+    def get(self, slot_id):
+        row = self.s.execute(
+            select(SlotRow, UserRow.display_name)
+            .join(UserRow, SlotRow.tutor_id == UserRow.id).where(SlotRow.id == slot_id)).first()
+        return _slot(row[0], row[1]) if row else None
+
+    def list(self, course_code, location, starts_after, starts_before, tutor_id, status):
+        stmt = select(SlotRow, UserRow.display_name).join(UserRow, SlotRow.tutor_id == UserRow.id)
+        if status == "all":
+            stmt = stmt.where(SlotRow.status != SlotStatus.REMOVED.value)
+        else:
+            stmt = stmt.where(SlotRow.status == status)
+        if course_code:
+            stmt = stmt.where(SlotRow.course_code == course_code)
+        if location:
+            stmt = stmt.where(SlotRow.location.ilike(f"%{location}%"))
+        if starts_after:
+            stmt = stmt.where(SlotRow.start_time > ensure_utc(starts_after))
+        if starts_before:
+            stmt = stmt.where(SlotRow.start_time < ensure_utc(starts_before))
+        if tutor_id:
+            stmt = stmt.where(SlotRow.tutor_id == tutor_id)
+        stmt = stmt.order_by(SlotRow.start_time).limit(200)
+        return [_slot(r, name) for r, name in self.s.execute(stmt).all()]
+
+    def add(self, slot):
+        self.s.add(SlotRow(
+            id=slot.id, tutor_id=slot.tutor_id, course_code=slot.course_code,
+            location=slot.location, start_time=ensure_utc(slot.start_time),
+            duration_minutes=slot.duration_minutes, status=slot.status.value,
+            version=slot.version))
+
+    # ---- optimistic offline lock: every write is a conditional UPDATE ----
+    def reserve(self, slot_id, expected_version):
+        res = self.s.execute(
+            update(SlotRow)
+            .where(and_(SlotRow.id == slot_id, SlotRow.version == expected_version,
+                        SlotRow.status == SlotStatus.OPEN.value))
+            .values(status=SlotStatus.BOOKED.value, version=SlotRow.version + 1)
+            .execution_options(synchronize_session=False))
+        return res.rowcount == 1
+
+    def release(self, slot_id):
+        res = self.s.execute(
+            update(SlotRow)
+            .where(SlotRow.id == slot_id, SlotRow.status == SlotStatus.BOOKED.value)
+            .values(status=SlotStatus.OPEN.value, version=SlotRow.version + 1)
+            .execution_options(synchronize_session=False))
+        return res.rowcount == 1
+
+    def update_if_open(self, slot_id, expected_version, changes):
+        res = self.s.execute(
+            update(SlotRow)
+            .where(SlotRow.id == slot_id, SlotRow.version == expected_version,
+                   SlotRow.status == SlotStatus.OPEN.value)
+            .values(**changes, version=SlotRow.version + 1)
+            .execution_options(synchronize_session=False))
+        return res.rowcount == 1
+
+    def remove_if_open(self, slot_id, expected_version):
+        # Soft delete keeps cancelled-appointment history (foreign keys) intact.
+        res = self.s.execute(
+            update(SlotRow)
+            .where(SlotRow.id == slot_id, SlotRow.version == expected_version,
+                   SlotRow.status == SlotStatus.OPEN.value)
+            .values(status=SlotStatus.REMOVED.value, version=SlotRow.version + 1)
+            .execution_options(synchronize_session=False))
+        return res.rowcount == 1
+
+
+class SqlAppointmentRepository:
+    def __init__(self, s: Session):
+        self.s = s
+
+    def add(self, a):
+        self.s.add(AppointmentRow(id=a.id, slot_id=a.slot_id, student_id=a.student_id,
+                                  status=a.status.value, created_at=ensure_utc(a.created_at)))
+
+    def get(self, appointment_id):
+        row = self.s.get(AppointmentRow, appointment_id)
+        return _appointment(row) if row else None
+
+    def set_status_if(self, appointment_id, expected, new):
+        res = self.s.execute(
+            update(AppointmentRow)
+            .where(AppointmentRow.id == appointment_id, AppointmentRow.status == expected)
+            .values(status=new).execution_options(synchronize_session=False))
+        return res.rowcount == 1
+
+    def _views(self, condition) -> list[AppointmentView]:
+        tutor, student = aliased(UserRow), aliased(UserRow)
+        stmt = (select(AppointmentRow, SlotRow, tutor.display_name, student.display_name)
+                .join(SlotRow, AppointmentRow.slot_id == SlotRow.id)
+                .join(tutor, SlotRow.tutor_id == tutor.id)
+                .join(student, AppointmentRow.student_id == student.id)
+                .where(condition).order_by(SlotRow.start_time).limit(200))
+        return [AppointmentView(_appointment(a), _slot(sl, tname), sname)
+                for a, sl, tname, sname in self.s.execute(stmt).all()]
+
+    def list_for_student(self, student_id):
+        return self._views(AppointmentRow.student_id == student_id)
+
+    def list_for_tutor(self, tutor_id):
+        return self._views(SlotRow.tutor_id == tutor_id)
+
+
+class SqlIdempotencyRepository:
+    def __init__(self, s: Session):
+        self.s = s
+
+    def get(self, user_id, key):
+        r = self.s.get(IdempotencyRow, (user_id, key))
+        if r is None:
+            return None
+        return IdempotencyRecord(r.user_id, r.idempotency_key, r.operation, r.status_code,
+                                 r.response_json, ensure_utc(r.created_at))
+
+    def add(self, rec):
+        self.s.add(IdempotencyRow(
+            user_id=rec.user_id, idempotency_key=rec.idempotency_key, operation=rec.operation,
+            status_code=rec.status_code, response_json=rec.response_json,
+            created_at=ensure_utc(rec.created_at)))
+
+
+class SqlAlchemyUnitOfWork:
+    """One DB transaction. Not committed explicitly => rolled back on exit."""
+
+    def __init__(self, session_factory: sessionmaker):
+        self._session_factory = session_factory
+        self._committed = False
+
+    def __enter__(self):
+        self.session = self._session_factory()
+        self.users = SqlUserRepository(self.session)
+        self.slots = SqlSlotRepository(self.session)
+        self.appointments = SqlAppointmentRepository(self.session)
+        self.idempotency = SqlIdempotencyRepository(self.session)
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            if exc_type is not None or not self._committed:
+                self.session.rollback()
+        finally:
+            self.session.close()
+
+    def commit(self):
+        self.session.commit()
+        self._committed = True
