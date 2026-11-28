@@ -41,6 +41,18 @@ class AppointmentRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class CreditTransactionRow(Base):
+    """Append-only ledger (migration 003). The code only ever INSERTs and SELECTs."""
+    __tablename__ = "credit_transactions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    amount: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(String(16))
+    appointment_id: Mapped[str | None] = mapped_column(ForeignKey("appointments.id"), nullable=True)
+    balance_after: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class IdempotencyRow(Base):
     __tablename__ = "idempotency_records"
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
