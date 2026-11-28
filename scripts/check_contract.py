@@ -109,7 +109,7 @@ def main() -> int:
     call("GET", "/health/ready")
     call("POST", "/auth/login", json={"username": "student_a", "password": "wrong"})
     call("POST", "/auth/login", json={"username": "x", "password": "y", "extra": 1})
-    tutor, stu, other, tutor2 = login("tutor_1"), login("student_b"), login("student_c"), login("tutor_2")
+    tutor, stu, other, tutor2 = login("tutor_1"), login("student_h"), login("student_i"), login("tutor_2")
 
     start = (datetime.now(timezone.utc) + timedelta(days=30)).replace(minute=0, second=0, microsecond=0)
     slots = []
@@ -126,7 +126,12 @@ def main() -> int:
     call("GET", "/users/me/credits")
     call("POST", f"/slots/{s0}/appointments", stu)                                   # missing key
     k = key()
-    receipt = call("POST", f"/slots/{s0}/appointments", stu, headers=k, json={"blockCount": 2}).json()
+    booked = call("POST", f"/slots/{s0}/appointments", stu, headers=k, json={"blockCount": 2})
+    if booked.status_code != 201:
+        print(f"\nCannot continue the workflow: booking returned {booked.status_code} "
+              f"({booked.json().get('code')}). If it is rate_limited, wait ~30 s and run again.")
+        return 2
+    receipt = booked.json()
     call("POST", f"/slots/{s0}/appointments", stu, headers=k, json={"blockCount": 2})  # replay
     call("POST", f"/slots/{s0}/appointments", other, headers=key())                  # conflict
     call("POST", f"/slots/{s2}/appointments", other, headers=key(), json={"blockCount": 9})

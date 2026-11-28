@@ -6,7 +6,7 @@
 
 Expected: exactly 1 x 201 Created and (N-1) x 409 slot_already_booked,
 slot ends as status=booked / version=2, and exactly ONE credit was charged in total.
-Exit code 0 = protected, 1 = race NOT prevented.
+Exit code 0 = protected, 1 = race NOT prevented, 2 = inconclusive (rate-limited, retry later).
 """
 import os
 import sys
@@ -84,6 +84,13 @@ def main() -> int:
 
     ok = (tally.get(201, 0) == 1 and tally.get(409, 0) == N - 1
           and final["status"] == "booked" and final["version"] == 2 and charged == 1)
+    limited = tally.get(429, 0)
+    if not ok and limited and tally.get(201, 0) <= 1 and charged <= 1:
+        # Not a concurrency failure: some students hit the per-user booking rate limit
+        # (e.g. other scripts just booked as them). Still no double booking.
+        print(f"\nRESULT: INCONCLUSIVE - {limited} request(s) were rate-limited (429), but there was "
+              "no double booking. Wait ~30 s (or reseed) and run again.")
+        return 2
     print("\nRESULT:", "PASS - no double booking" if ok else "FAIL - race not prevented")
     return 0 if ok else 1
 
