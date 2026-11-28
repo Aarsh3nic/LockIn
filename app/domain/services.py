@@ -17,8 +17,8 @@ from .exceptions import (
 )
 from .models import (
     BOOKING_COST_CREDITS, SLOT_MINUTES, Appointment, AppointmentReceipt, AppointmentStatus,
-    AppointmentView, CreditReason, CreditTransaction, IdempotencyRecord, Role, SlotStatus,
-    TutorSlot, User, ensure_utc, new_id, utcnow,
+    AppointmentView, CreditReason, CreditTransaction, EventType, IdempotencyRecord, OutboxMessage,
+    Role, SlotStatus, TutorSlot, User, ensure_utc, new_id, utcnow,
 )
 from .ports import UnitOfWork
 from .security import verify_password
@@ -178,6 +178,8 @@ class LockInService:
             appointment = Appointment(id=new_id("a"), slot_id=slot.id, student_id=student_id)
             uow.appointments.add(appointment)
             self._record(uow, student_id, -BOOKING_COST_CREDITS, CreditReason.HOLD, appointment.id)
+            # Foreign call is NOT made here: we only record the intent (transactional outbox).
+            uow.outbox.add(OutboxMessage.for_appointment(EventType.SESSION_BOOKED, appointment, slot))
             receipt = AppointmentReceipt(
                 appointment_id=appointment.id, slot_id=slot.id, student_id=student_id,
                 status=appointment.status.value, course_code=slot.course_code)
@@ -209,6 +211,7 @@ class LockInService:
             uow.slots.release(slot.id)                  # slot is bookable again
             uow.users.credit(user_id, BOOKING_COST_CREDITS, 0.0)  # refund
             self._record(uow, user_id, BOOKING_COST_CREDITS, CreditReason.REFUND, appointment.id)
+            uow.outbox.add(OutboxMessage.for_appointment(EventType.SESSION_CANCELLED, appointment, slot))
             uow.commit()
             return AppointmentReceipt(
                 appointment_id=appointment.id, slot_id=slot.id, student_id=user_id,

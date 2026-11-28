@@ -9,7 +9,8 @@ from datetime import datetime
 from typing import Protocol
 
 from .models import (
-    Appointment, AppointmentView, CreditTransaction, IdempotencyRecord, TutorSlot, User,
+    Appointment, AppointmentView, CreditTransaction, DeadLetter, IdempotencyRecord, OutboxMessage,
+    TutorSlot, User,
 )
 
 
@@ -52,6 +53,26 @@ class CreditLedgerRepository(Protocol):
     def list_for_user(self, user_id: str, limit: int) -> list[CreditTransaction]: ...
 
 
+class OutboxRepository(Protocol):
+    def add(self, message: OutboxMessage) -> None: ...
+    def get(self, message_id: int) -> OutboxMessage | None: ...
+    def due(self, now: datetime, limit: int) -> list[OutboxMessage]: ...
+    def claim(self, message_id: int, expected_attempts: int, now: datetime,
+              lease_until: datetime) -> bool: ...
+    def mark_sent(self, message_id: int, now: datetime) -> None: ...
+    def schedule_retry(self, message_id: int, at: datetime, error: str) -> None: ...
+    def bury(self, message_id: int, error: str, now: datetime) -> None: ...
+    def requeue(self, message_id: int, now: datetime) -> bool: ...
+    def list_dead(self) -> list[DeadLetter]: ...
+
+
+class Notifier(Protocol):
+    """The foreign notification service, as the domain sees it.
+    Implementations raise NotificationError on failure."""
+    def send(self, event_type: str, payload: dict, idempotency_key: str,
+             correlation_id: str | None) -> None: ...
+
+
 class UnitOfWork(Protocol):
     """One database transaction. Leaving the `with` block without commit() rolls back."""
     users: UserRepository
@@ -59,6 +80,7 @@ class UnitOfWork(Protocol):
     appointments: AppointmentRepository
     idempotency: IdempotencyRepository
     ledger: CreditLedgerRepository
+    outbox: OutboxRepository
 
     def __enter__(self) -> "UnitOfWork": ...
     def __exit__(self, exc_type, exc, tb) -> None: ...

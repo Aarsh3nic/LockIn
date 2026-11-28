@@ -164,6 +164,58 @@ class AppointmentReceipt:
         return cls(**json.loads(raw), replayed=replayed)
 
 
+class EventType(str, Enum):
+    SESSION_BOOKED = "SESSION_BOOKED"
+    SESSION_CANCELLED = "SESSION_CANCELLED"
+
+
+class OutboxStatus(str, Enum):
+    PENDING = "pending"   # waiting for (re)delivery
+    SENT = "sent"         # the foreign service acknowledged it
+    DEAD = "dead"         # gave up: copied to dead_letters for manual audit
+
+
+@dataclass
+class OutboxMessage:
+    """A notification to deliver to the foreign service, written in the same
+    transaction as the business change (transactional outbox)."""
+    event_type: EventType
+    aggregate_id: str
+    payload: dict
+    idempotency_key: str  # sent to the foreign service so a retry is never delivered twice
+    status: OutboxStatus = OutboxStatus.PENDING
+    attempts: int = 0
+    next_attempt_at: datetime = field(default_factory=utcnow)
+    last_error: str | None = None
+    correlation_id: str | None = None
+    created_at: datetime = field(default_factory=utcnow)
+    sent_at: datetime | None = None
+    id: int | None = None
+
+    @classmethod
+    def for_appointment(cls, event: EventType, appointment: "Appointment", slot: "TutorSlot",
+                        correlation_id: str | None = None) -> "OutboxMessage":
+        payload = {"event": event.value, "appointmentId": appointment.id, "slotId": slot.id,
+                   "studentId": appointment.student_id, "tutorId": slot.tutor_id,
+                   "course": slot.course_code, "location": slot.location,
+                   "startTime": slot.start_time.isoformat()}
+        return cls(event_type=event, aggregate_id=appointment.id, payload=payload,
+                   idempotency_key=f"{event.value}:{appointment.id}",
+                   correlation_id=correlation_id)
+
+
+@dataclass
+class DeadLetter:
+    id: int
+    outbox_id: int
+    event_type: str
+    payload: dict
+    attempts: int
+    last_error: str | None
+    audit_status: str
+    created_at: datetime
+
+
 @dataclass
 class IdempotencyRecord:
     user_id: str

@@ -70,6 +70,17 @@ class IdempotencyKeyReused(DomainError):
     title = "Idempotency-Key was already used for a different request"
 
 
+class NotificationError(Exception):
+    """Raised by a Notifier adapter when the foreign service call fails.
+    permanent=True  -> retrying cannot help (e.g. 400 bad request): dead-letter now.
+    permanent=False -> transient (timeout, 5xx, connection refused): retry with backoff.
+    Not a DomainError: it never reaches an HTTP caller, only the background worker."""
+
+    def __init__(self, message: str, permanent: bool = False):
+        super().__init__(message)
+        self.permanent = permanent
+
+
 class ValidationFailure(DomainError):
     code = "validation_error"
     title = "Request failed validation"

@@ -5,15 +5,21 @@ ORM rows and pure domain objects.
 """
 from __future__ import annotations
 
+import json
+
 from sqlalchemy import and_, select, update
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from app.domain.models import (
-    Appointment, AppointmentStatus, AppointmentView, CreditReason, CreditTransaction,
-    IdempotencyRecord, Role, SlotStatus, TutorSlot, User, ensure_utc,
+    Appointment, AppointmentStatus, AppointmentView, CreditReason, CreditTransaction, DeadLetter,
+    EventType, IdempotencyRecord, OutboxMessage, OutboxStatus, Role, SlotStatus, TutorSlot, User,
+    ensure_utc,
 )
 
-from .orm import AppointmentRow, CreditTransactionRow, IdempotencyRow, SlotRow, UserRow
+from .orm import (
+    AppointmentRow, CreditTransactionRow, DeadLetterRow, IdempotencyRow, OutboxRow, SlotRow,
+    UserRow,
+)
 
 
 def _user(r: UserRow) -> User:
@@ -214,6 +220,93 @@ class SqlCreditLedgerRepository:
                                   created_at=ensure_utc(r.created_at), id=r.id) for r in rows]
 
 
+def _outbox(r: OutboxRow) -> OutboxMessage:
+    return OutboxMessage(
+        event_type=EventType(r.event_type), aggregate_id=r.aggregate_id,
+        payload=json.loads(r.payload), idempotency_key=r.idempotency_key,
+        status=OutboxStatus(r.status), attempts=r.attempts,
+        next_attempt_at=ensure_utc(r.next_attempt_at), last_error=r.last_error,
+        correlation_id=r.correlation_id, created_at=ensure_utc(r.created_at),
+        sent_at=ensure_utc(r.sent_at) if r.sent_at else None, id=r.id)
+
+
+class SqlOutboxRepository:
+    def __init__(self, s: Session):
+        self.s = s
+
+    def add(self, m):
+        self.s.add(OutboxRow(
+            event_type=m.event_type.value, aggregate_id=m.aggregate_id,
+            payload=json.dumps(m.payload), idempotency_key=m.idempotency_key,
+            status=m.status.value, attempts=m.attempts,
+            next_attempt_at=ensure_utc(m.next_attempt_at), correlation_id=m.correlation_id,
+            created_at=ensure_utc(m.created_at)))
+
+    def get(self, message_id):
+        r = self.s.get(OutboxRow, message_id)
+        return _outbox(r) if r else None
+
+    def due(self, now, limit):
+        rows = self.s.scalars(
+            select(OutboxRow).where(OutboxRow.status == OutboxStatus.PENDING.value,
+                                    OutboxRow.next_attempt_at <= ensure_utc(now))
+            .order_by(OutboxRow.id).limit(limit))
+        return [_outbox(r) for r in rows]
+
+    def claim(self, message_id, expected_attempts, now, lease_until):
+        # Optimistic claim: only one worker can move `attempts` from N to N+1.
+        res = self.s.execute(
+            update(OutboxRow)
+            .where(OutboxRow.id == message_id, OutboxRow.status == OutboxStatus.PENDING.value,
+                   OutboxRow.attempts == expected_attempts,
+                   OutboxRow.next_attempt_at <= ensure_utc(now))
+            .values(attempts=OutboxRow.attempts + 1, next_attempt_at=ensure_utc(lease_until))
+            .execution_options(synchronize_session=False))
+        return res.rowcount == 1
+
+    def mark_sent(self, message_id, now):
+        self.s.execute(update(OutboxRow).where(OutboxRow.id == message_id)
+                       .values(status=OutboxStatus.SENT.value, sent_at=ensure_utc(now),
+                               last_error=None)
+                       .execution_options(synchronize_session=False))
+
+    def schedule_retry(self, message_id, at, error):
+        self.s.execute(update(OutboxRow).where(OutboxRow.id == message_id)
+                       .values(next_attempt_at=ensure_utc(at), last_error=error)
+                       .execution_options(synchronize_session=False))
+
+    def bury(self, message_id, error, now):
+        row = self.s.get(OutboxRow, message_id)
+        row.status, row.last_error = OutboxStatus.DEAD.value, error
+        dead = self.s.scalars(select(DeadLetterRow).where(DeadLetterRow.outbox_id == message_id)).first()
+        if dead is None:
+            self.s.add(DeadLetterRow(outbox_id=message_id, event_type=row.event_type,
+                                     payload=row.payload, attempts=row.attempts, last_error=error,
+                                     audit_status="FAILED_MANUAL_AUDIT", created_at=ensure_utc(now)))
+        else:  # a requeued message that failed again
+            dead.attempts, dead.last_error, dead.audit_status = row.attempts, error, "FAILED_MANUAL_AUDIT"
+
+    def requeue(self, message_id, now):
+        """Manual audit step: a human re-drives a dead message (attempt counter restarts)."""
+        res = self.s.execute(update(OutboxRow)
+                             .where(OutboxRow.id == message_id, OutboxRow.status == OutboxStatus.DEAD.value)
+                             .values(status=OutboxStatus.PENDING.value, attempts=0,
+                                     next_attempt_at=ensure_utc(now))
+                             .execution_options(synchronize_session=False))
+        if res.rowcount == 1:
+            self.s.execute(update(DeadLetterRow).where(DeadLetterRow.outbox_id == message_id)
+                           .values(audit_status="REQUEUED")
+                           .execution_options(synchronize_session=False))
+        return res.rowcount == 1
+
+    def list_dead(self):
+        return [DeadLetter(id=r.id, outbox_id=r.outbox_id, event_type=r.event_type,
+                           payload=json.loads(r.payload), attempts=r.attempts,
+                           last_error=r.last_error, audit_status=r.audit_status,
+                           created_at=ensure_utc(r.created_at))
+                for r in self.s.scalars(select(DeadLetterRow).order_by(DeadLetterRow.id))]
+
+
 class SqlAlchemyUnitOfWork:
     """One DB transaction. Not committed explicitly => rolled back on exit."""
 
@@ -228,6 +321,7 @@ class SqlAlchemyUnitOfWork:
         self.appointments = SqlAppointmentRepository(self.session)
         self.idempotency = SqlIdempotencyRepository(self.session)
         self.ledger = SqlCreditLedgerRepository(self.session)
+        self.outbox = SqlOutboxRepository(self.session)
         return self
 
     def __exit__(self, exc_type, exc, tb):
