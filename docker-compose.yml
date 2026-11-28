@@ -1,5 +1,11 @@
-# docker compose up --build        -> API on http://localhost:8000 backed by PostgreSQL
+# docker compose up --build
+#   api       http://localhost:8000   LockIn API (migrates + seeds on start)
+#   notifier  http://localhost:9000   mock FOREIGN notification provider (switch failure modes here)
+#   worker    -                       outbox worker: delivers notifications with retry/backoff
+#   db        -                       PostgreSQL 16 (not published to the host)
 # Requires a .env file (cp .env.example .env). Compose reads it for the ${...} values below.
+x-db-url: &db_url postgresql+psycopg2://${POSTGRES_USER:-lockin}:${POSTGRES_PASSWORD:-lockin}@db:5432/${POSTGRES_DB:-lockin}
+
 services:
   db:
     image: postgres:16
@@ -14,17 +20,56 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+
   api:
     build: .
     depends_on:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-lockin}:${POSTGRES_PASSWORD:-lockin}@db:5432/${POSTGRES_DB:-lockin}
+      DATABASE_URL: *db_url
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-60}
       SEED_PASSWORD: ${SEED_PASSWORD:-lockin-demo}
+      BOOKING_RATE_PER_MINUTE: ${BOOKING_RATE_PER_MINUTE:-20}
+      BOOKING_RATE_BURST: ${BOOKING_RATE_BURST:-5}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "8000:8000"
+    # healthcheck: from the Dockerfile (GET /health/ready)
+
+  notifier:
+    build: .
+    command: ["uvicorn", "mock_notifier.app:app", "--host", "0.0.0.0", "--port", "9000", "--no-access-log"]
+    environment:
+      MOCK_MODE: ${MOCK_MODE:-ok}
+    ports:
+      - "9000:9000"   # published so the demo can POST /control from the host
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9000/control', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      api:
+        condition: service_healthy     # API container has run the migrations
+      notifier:
+        condition: service_started     # if it is down, the worker just retries
+    environment:
+      DATABASE_URL: *db_url
+      NOTIFIER_URL: http://notifier:9000
+      NOTIFIER_TIMEOUT_SECONDS: ${NOTIFIER_TIMEOUT_SECONDS:-2}
+      NOTIFY_MAX_ATTEMPTS: ${NOTIFY_MAX_ATTEMPTS:-5}
+      NOTIFY_BACKOFF_SECONDS: ${NOTIFY_BACKOFF_SECONDS:-2}
+      WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-1}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
 volumes:
   lockin_pgdata:

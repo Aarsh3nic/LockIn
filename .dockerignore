@@ -1,5 +1,11 @@
 .env
 *.db
+*.db-wal
+*.db-shm
 __pycache__
 .pytest_cache
 .git
+.venv
+venv
+Proposal Files
+PERSONAL_GUIDE.md
