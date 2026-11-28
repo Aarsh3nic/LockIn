@@ -23,6 +23,30 @@ class Settings:
     seed_password: str
 
 
+@dataclass(frozen=True)
+class WorkerSettings:
+    database_url: str
+    notifier_url: str
+    notifier_timeout: float
+    max_attempts: int
+    base_delay: float
+    max_delay: float
+    poll_seconds: float
+
+
+def get_worker_settings() -> WorkerSettings:
+    """The outbox worker needs no JWT secret: it never authenticates callers."""
+    return WorkerSettings(
+        database_url=get_database_url(),
+        notifier_url=os.getenv("NOTIFIER_URL", "http://localhost:9000"),
+        notifier_timeout=float(os.getenv("NOTIFIER_TIMEOUT_SECONDS", "2")),
+        max_attempts=int(os.getenv("NOTIFY_MAX_ATTEMPTS", "5")),
+        base_delay=float(os.getenv("NOTIFY_BACKOFF_SECONDS", "2")),
+        max_delay=float(os.getenv("NOTIFY_MAX_BACKOFF_SECONDS", "60")),
+        poll_seconds=float(os.getenv("WORKER_POLL_SECONDS", "1")),
+    )
+
+
 @lru_cache
 def get_settings() -> Settings:
     secret = os.getenv("JWT_SECRET")
