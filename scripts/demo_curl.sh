@@ -6,6 +6,7 @@
 #
 # Run it on a FRESHLY SEEDED database (it books s_demo_math1 and s_demo_comp1).
 # Needs: curl and python3 (used only to read JSON). Password = SEED_PASSWORD (default lockin-demo).
+# Bookings are spread over students so the per-user rate limit (burst 10) is not hit.
 set -u
 B="${1:-${BASE_URL:-http://localhost:8000}}"
 PW="${SEED_PASSWORD:-lockin-demo}"
@@ -78,8 +79,8 @@ START=$(python3 -c "import datetime as d; print((d.datetime.now(d.timezone.utc)+
 curl -s -X POST "$B/slots" -H "Authorization: Bearer $T1" -H 'Content-Type: application/json' \
      -d "{\"courseCode\":\"COMP 352\",\"location\":\"Library, room 5\",\"startTime\":\"$START\"}"; echo
 
-step "15. student_b books s_demo_comp1, tutor_1 completes it (twice, same key)  -> 200, 200, credited once"
-AID=$(curl -s -X POST "$B/slots/s_demo_comp1/appointments" -H "Authorization: Bearer $SB" \
+step "15. student_a books s_demo_comp1, tutor_1 completes it (twice, same key)  -> 200, 200, credited once"
+AID=$(curl -s -X POST "$B/slots/s_demo_comp1/appointments" -H "Authorization: Bearer $A" \
       -H "Idempotency-Key: comp-$RUN" | json '["appointmentId"]')
 for i in 1 2; do
   curl -s -i -X POST "$B/appointments/$AID/complete" -H "Authorization: Bearer $T1" \

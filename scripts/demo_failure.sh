@@ -66,7 +66,7 @@ step "5. IDOR: student_b cancels student_a's appointment -> 403"
 curl -s -X DELETE "$B/appointments/a_demo_1" -H "Authorization: Bearer $SB"; echo
 
 step "6. Rate limit: a client hammering the booking endpoint gets 429 + Retry-After"
-for i in $(seq 1 7); do
+for i in $(seq 1 12); do
   curl -s -o /dev/null -w "  attempt $i -> %{http_code}\n" -X POST "$B/slots/s_demo_phys1/appointments" \
        -H "Authorization: Bearer $SB" -H "Idempotency-Key: burst-$RUN-$i"
 done
