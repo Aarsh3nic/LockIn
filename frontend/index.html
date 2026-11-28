@@ -47,6 +47,14 @@
         <form id="filter-form" class="row">
           <label>Course <input id="filter-course" placeholder="MATH 204"></label>
           <button type="submit" class="secondary">Filter</button>
+          <label id="block-label">Session length
+            <select id="block-count">
+              <option value="1">15 min (1 slot)</option>
+              <option value="2">30 min (2 slots)</option>
+              <option value="3">45 min (3 slots)</option>
+              <option value="4">60 min (4 slots)</option>
+            </select>
+          </label>
         </form>
         <div id="slots" class="list"></div>
       </section>

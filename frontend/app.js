@@ -140,8 +140,9 @@ async function refresh() {
 
 async function book(slot) {
   // Each click is a NEW logical request => a new Idempotency-Key.
-  await api("POST", "/slots/" + slot.id + "/appointments", {}, { "Idempotency-Key": newKey() });
-  show("Booked " + slot.courseCode + ".", "ok");
+  const blockCount = Number($("block-count").value);
+  const r = await api("POST", "/slots/" + slot.id + "/appointments", { blockCount }, { "Idempotency-Key": newKey() });
+  show("Booked " + slot.courseCode + (r.blockCount > 1 ? " (" + r.blockCount * 15 + " min, " + r.blockCount + " credits)" : "") + ".", "ok");
   await refresh();
 }
 
@@ -171,6 +172,7 @@ function render() {
   $("who").textContent = session.displayName;
   $("role").textContent = session.role;
   $("tutor-panel").hidden = session.role !== "tutor";
+  $("block-label").hidden = session.role !== "student";
   run(refresh)();
 }
 

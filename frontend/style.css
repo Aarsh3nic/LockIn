@@ -15,8 +15,8 @@ a { color: var(--accent); }
 .bar { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
 .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 label { display: flex; flex-direction: column; font-size: .85rem; color: var(--muted); gap: 4px; }
-input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); }
-input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input, select { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); }
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #login-form { display: grid; gap: 12px; max-width: 320px; }
 button { font: inherit; padding: 8px 14px; border: 1px solid var(--accent); background: var(--accent);
   color: var(--accent-ink); border-radius: 6px; cursor: pointer; }
