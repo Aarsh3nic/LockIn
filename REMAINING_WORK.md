@@ -8,14 +8,16 @@
 - Alembic 001 (schema) + 002 (`version` column); PostgreSQL + SQLite; Docker Compose (API + Postgres)
 - Optimistic locking on slot book / edit / delete; credits atomic debit; DB unique index "one live appointment per slot"
 - JWT login/auth; ownership checks in services (IDOR -> 403); 24h cancel rule; tutor-only slot ops
-- Seed data, minimal HTML test console, `test_concurrency.py`, 16 git commits, README
+- Seed data, minimal HTML test console, `test_concurrency.py`, `scripts/demo_curl.sh` (16 curl scenarios), README, PERSONAL_GUIDE
+- Re-verified 2026-11-28 on SQLite: 25 tests pass, contract up to date, curl walkthrough + race demo PASS
 - Note: Docker files were written but not executed in the build sandbox - run `docker compose up --build` once yourself.
 
 ## REMAINING (all required by the handout for the final submission)
 
 | # | Item | Handout chapter | Notes / where |
 |---|---|---|---|
-| 1 | **Foreign service + outbox** | Ch. 9 | Migration `003`: `outbox` + `dead_letter` tables. Write `SESSION_BOOKED` outbox row inside `_book()` transaction (services.py). Separate mock notification HTTP service (`POST /notify`, can fail/time out on demand). Background worker: poll outbox, retry with exponential backoff, idempotency key on the call, permanent failure -> `FAILED_MANUAL_AUDIT`, never roll back the booking. Add worker + mock as compose containers |
+| 0 | **Credit ledger** (do first) | differentiation | Designed in `Proposal Files/PROJECT_HANDOFF.md` section 9.0: migration `003_credit_ledger`, `GET /users/me/credits/history`, UI panel, `scripts/show_ledger.py --check` |
+| 1 | **Foreign service + outbox** | Ch. 9 | Migration `004`: `outbox` + `dead_letter` tables. Write `SESSION_BOOKED` outbox row inside `_book()` transaction (services.py). Separate mock notification HTTP service (`POST /notify`, can fail/time out on demand). Background worker: poll outbox, retry with exponential backoff, idempotency key on the call, permanent failure -> `FAILED_MANUAL_AUDIT`, never roll back the booking. Add worker + mock as compose containers |
 | 2 | **Backward-compatible contract change** | Ch. 3 | `blockCount` (1-4 contiguous slots, default 1) on `POST /slots/{id}/appointments`; update schemas, service (reserve N contiguous slots atomically, N credits), `openapi.yaml`, tests; keep old clients working |
 | 3 | **Health checks** | Ch. 10-11 | `GET /health/live` (process up), `GET /health/ready` (DB reachable); compose healthcheck |
 | 4 | **Structured logs + correlation id** | Ch. 10-11 | Middleware: read/generate `X-Correlation-ID`, JSON logs, return header, pass into worker logs |
@@ -32,4 +34,4 @@
 - Slot removal is a soft delete (`status='removed'`) so appointment history keeps valid foreign keys.
 - Cancelling refunds the credit and reopens the slot (version bumps again: open v1 -> booked v2 -> open v3).
 - Idempotency records are per (user, key); the same key reused for a different operation -> 422 `idempotency_key_reused`.
-- Proposal said migration 002 also adds outbox tables; here 002 only adds `version` (matches the action plan) and outbox moves to 003.
+- Proposal said migration 002 also adds outbox tables; here 002 only adds `version` (matches the action plan) and the outbox moves to 004 (003 = credit ledger).
