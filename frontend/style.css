@@ -35,3 +35,4 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 #message.ok { border-color: var(--ok); color: var(--ok); }
 #message.error { border-color: var(--bad); color: var(--bad); }
 @media (max-width: 520px) { .row > * { flex: 1 1 100%; } }
+[hidden] { display: none !important; }
