@@ -7,16 +7,16 @@ Every method that touches the database runs inside a single unit of work
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable
 
 from .exceptions import (
-    AppointmentNotFound, ForbiddenAccess, IdempotencyKeyRequired, IdempotencyKeyReused,
+    AppointmentNotFound, BlockUnavailable, ForbiddenAccess, IdempotencyKeyRequired, IdempotencyKeyReused,
     InsufficientCredits, InvalidAppointmentState, InvalidCredentials, SlotAlreadyBooked,
     SlotNotFound, TooLateToCancel, ValidationFailure,
 )
 from .models import (
-    BOOKING_COST_CREDITS, SLOT_MINUTES, Appointment, AppointmentReceipt, AppointmentStatus,
+    BOOKING_COST_CREDITS, MAX_BLOCK_COUNT, SLOT_MINUTES, Appointment, AppointmentReceipt, AppointmentStatus,
     AppointmentView, CreditReason, CreditTransaction, EventType, IdempotencyRecord, OutboxMessage,
     Role, SlotStatus, TutorSlot, User, ensure_utc, new_id, utcnow,
 )
@@ -134,15 +134,18 @@ class LockInService:
 
     # ---------------------------------------------------------------- booking
     def book_slot(self, student_id: str, slot_id: str, idempotency_key: str | None,
-                  claimed_student_id: str | None = None,
+                  claimed_student_id: str | None = None, block_count: int = 1,
                   now: datetime | None = None) -> AppointmentReceipt:
         key = self._valid_key(idempotency_key)
         if claimed_student_id is not None and claimed_student_id != student_id:
             raise ForbiddenAccess("studentId does not match the authenticated user")
-        operation = f"book:{slot_id}"
+        if not 1 <= block_count <= MAX_BLOCK_COUNT:
+            raise ValidationFailure(f"blockCount must be between 1 and {MAX_BLOCK_COUNT}")
+        # Unchanged for single bookings, so keys stored before blockCount existed still replay.
+        operation = f"book:{slot_id}" if block_count == 1 else f"book:{slot_id}x{block_count}"
         try:
-            return self._book(student_id, slot_id, key, operation, now or utcnow())
-        except SlotAlreadyBooked:
+            return self._book(student_id, slot_id, key, operation, block_count, now or utcnow())
+        except (SlotAlreadyBooked, BlockUnavailable):
             # Two retries of the SAME request racing: the loser should get the winner's answer.
             replay = self._find_replay(student_id, key, operation)
             if replay is not None:
@@ -150,7 +153,7 @@ class LockInService:
             raise
 
     def _book(self, student_id: str, slot_id: str, key: str, operation: str,
-              now: datetime) -> AppointmentReceipt:
+              block_count: int, now: datetime) -> AppointmentReceipt:
         with self._uow_factory() as uow:
             student = uow.users.get(student_id)
             if student is None or student.role != Role.STUDENT:
@@ -164,30 +167,58 @@ class LockInService:
             if slot is None or slot.status == SlotStatus.REMOVED:
                 raise SlotNotFound()
             slot.assert_bookable(now)
-            if student.credits < BOOKING_COST_CREDITS:
+            block = [slot] + self._following_slots(uow, slot, block_count - 1)
+            cost = BOOKING_COST_CREDITS * len(block)
+            if student.credits < cost:
                 raise InsufficientCredits()
 
             # ---- THE CONTENDED RESOURCE (optimistic lock) ----
             # UPDATE tutor_slots SET status='booked', version=version+1
             #  WHERE id=? AND version=? AND status='open'
-            if not uow.slots.reserve(slot.id, slot.version):
-                raise SlotAlreadyBooked()   # zero rows -> we lost the race -> rollback
-            if not uow.users.debit_credits(student_id, BOOKING_COST_CREDITS):
-                raise InsufficientCredits()  # rollback also un-reserves the slot
+            # For a block, EVERY slot must be won; losing any one rolls back all of them.
+            for s in block:
+                if not uow.slots.reserve(s.id, s.version):
+                    raise SlotAlreadyBooked()   # zero rows -> we lost the race -> rollback
+            if not uow.users.debit_credits(student_id, cost):
+                raise InsufficientCredits()  # rollback also un-reserves the slots
 
-            appointment = Appointment(id=new_id("a"), slot_id=slot.id, student_id=student_id)
-            uow.appointments.add(appointment)
-            self._record(uow, student_id, -BOOKING_COST_CREDITS, CreditReason.HOLD, appointment.id)
-            # Foreign call is NOT made here: we only record the intent (transactional outbox).
-            uow.outbox.add(OutboxMessage.for_appointment(EventType.SESSION_BOOKED, appointment, slot))
+            appointments = []
+            for s in block:
+                appointment = Appointment(id=new_id("a"), slot_id=s.id, student_id=student_id)
+                uow.appointments.add(appointment)
+                appointments.append(appointment)
+                self._record(uow, student_id, -BOOKING_COST_CREDITS, CreditReason.HOLD, appointment.id)
+                # Foreign call is NOT made here: we only record the intent (transactional outbox).
+                uow.outbox.add(OutboxMessage.for_appointment(EventType.SESSION_BOOKED, appointment, s))
+            first = appointments[0]
             receipt = AppointmentReceipt(
-                appointment_id=appointment.id, slot_id=slot.id, student_id=student_id,
-                status=appointment.status.value, course_code=slot.course_code)
+                appointment_id=first.id, slot_id=slot.id, student_id=student_id,
+                status=first.status.value, course_code=slot.course_code,
+                appointment_ids=[a.id for a in appointments], slot_ids=[s.id for s in block])
             uow.idempotency.add(IdempotencyRecord(
                 user_id=student_id, idempotency_key=key, operation=operation,
                 status_code=201, response_json=receipt.to_json()))
             uow.commit()  # booking + debit + idempotency record: all or nothing
             return receipt
+
+    @staticmethod
+    def _following_slots(uow: UnitOfWork, first: TutorSlot, count: int) -> list[TutorSlot]:
+        """The `count` slots right after `first`: same tutor, course and location, starting
+        exactly 15, 30, 45 minutes later, all open. Otherwise BlockUnavailable (409)."""
+        if count == 0:
+            return []
+        step = timedelta(minutes=first.duration_minutes)
+        candidates = uow.slots.list(first.course_code, None, first.start_time,
+                                    first.start_time + step * (count + 1), first.tutor_id, "all")
+        by_start = {s.start_time: s for s in candidates if s.location == first.location}
+        block = []
+        for k in range(1, count + 1):
+            s = by_start.get(first.start_time + step * k)
+            if s is None or s.status != SlotStatus.OPEN:
+                raise BlockUnavailable(f"The {count + 1} slots starting at this one are not all "
+                                       "open, contiguous, and with the same tutor, course and room")
+            block.append(s)
+        return block
 
     # ------------------------------------------------------------ cancellation
     def cancel_appointment(self, user_id: str, appointment_id: str,

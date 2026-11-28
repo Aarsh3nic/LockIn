@@ -21,6 +21,7 @@ from .exceptions import (
 SLOT_MINUTES = 15
 BOOKING_COST_CREDITS = 1
 CANCELLATION_WINDOW = timedelta(hours=24)
+MAX_BLOCK_COUNT = 4  # a block = up to 4 contiguous 15-minute slots (1 hour)
 
 
 def utcnow() -> datetime:
@@ -152,7 +153,19 @@ class AppointmentReceipt:
     student_id: str
     status: str
     course_code: str
+    # Added with `blockCount` (backward-compatible): defaults keep receipts stored
+    # before the change loadable, and single bookings look exactly as before.
+    appointment_ids: list[str] = field(default_factory=list)
+    slot_ids: list[str] = field(default_factory=list)
     replayed: bool = False
+
+    def __post_init__(self) -> None:
+        self.appointment_ids = self.appointment_ids or [self.appointment_id]
+        self.slot_ids = self.slot_ids or [self.slot_id]
+
+    @property
+    def block_count(self) -> int:
+        return len(self.appointment_ids)
 
     def to_json(self) -> str:
         data = self.__dict__.copy()

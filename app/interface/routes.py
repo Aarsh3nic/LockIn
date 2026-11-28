@@ -121,8 +121,8 @@ def delete_slot(slot_id: str, user_id: UserId, service: Service):
 BOOK_RESPONSES = {
     **problems(r400="Idempotency-Key missing", r401="unauthenticated",
                r403="not a student / studentId mismatch", r404="slot not found",
-               r409="slot_already_booked, slot_in_past or insufficient_credits",
-               r422="Idempotency-Key reused for a different request"),
+               r409="slot_already_booked, slot_in_past, block_unavailable or insufficient_credits",
+               r422="Idempotency-Key reused for a different request, or blockCount out of range"),
     201: {"description": "Booked, or a replay of an identical earlier request",
           "headers": {"Idempotent-Replayed": {
               "description": "'true' when this is a replayed response",
@@ -136,7 +136,8 @@ def book_slot(slot_id: str, idempotency_key: IdemKey, user_id: UserId, service: 
               response: Response, body: BookingRequest | None = None):
     """Book a slot. State-changing and idempotent (see the Idempotency-Key header)."""
     receipt = service.book_slot(user_id, slot_id, idempotency_key,
-                                claimed_student_id=body.student_id if body else None)
+                                claimed_student_id=body.student_id if body else None,
+                                block_count=body.block_count if body else 1)
     if receipt.replayed:
         response.headers["Idempotent-Replayed"] = "true"
     return receipt_out(receipt)

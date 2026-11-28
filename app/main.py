@@ -21,6 +21,8 @@ DESCRIPTION = """
 * Log in with `POST /auth/login`, then click **Authorize** and paste the `accessToken`.
 * State-changing operations require an `Idempotency-Key` header.
 * Errors use RFC 9457 `application/problem+json` with a stable `code`.
+* **v1.1 (backward compatible):** optional `blockCount` (1-4) on booking reserves contiguous
+  slots atomically; receipts gain `blockCount`, `appointmentIds`, `slotIds`. v1.0 clients are unaffected.
 """
 
 
@@ -30,7 +32,7 @@ def create_app() -> FastAPI:
     session_factory = make_session_factory(engine)
 
     app = FastAPI(
-        title="LockIn API", version="1.0.0", description=DESCRIPTION,
+        title="LockIn API", version="1.1.0", description=DESCRIPTION,
         debug=False,  # never debug in the run configuration
         openapi_tags=[{"name": "auth"}, {"name": "users"}, {"name": "slots"},
                       {"name": "appointments"}],

@@ -54,13 +54,21 @@ class SlotOut(ApiModel):
 class BookingRequest(ApiModel):
     student_id: str | None = Field(
         default=None, description="Optional. If sent it MUST equal the token's user id.")
+    block_count: int = Field(
+        default=1, ge=1, le=4,
+        description="Added in v1.1 (optional, default 1): book this slot plus the next "
+                    "blockCount-1 contiguous slots (same tutor, course and room) atomically; "
+                    "costs blockCount credits.")
 
 
 class ReceiptOut(ApiModel):
-    appointment_id: str
+    appointment_id: str = Field(description="First (or only) appointment")
     slot_id: str
     status: str
     course: str
+    block_count: int = Field(default=1, description="Added in v1.1")
+    appointment_ids: list[str] = Field(default_factory=list, description="Added in v1.1")
+    slot_ids: list[str] = Field(default_factory=list, description="Added in v1.1")
 
 
 class AppointmentOut(ApiModel):
@@ -111,7 +119,8 @@ def slot_out(s: TutorSlot) -> SlotOut:
 
 def receipt_out(r: AppointmentReceipt) -> ReceiptOut:
     return ReceiptOut(appointment_id=r.appointment_id, slot_id=r.slot_id,
-                      status=r.status, course=r.course_code)
+                      status=r.status, course=r.course_code, block_count=r.block_count,
+                      appointment_ids=r.appointment_ids, slot_ids=r.slot_ids)
 
 
 def appointment_out(v: AppointmentView) -> AppointmentOut:

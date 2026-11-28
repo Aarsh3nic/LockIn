@@ -1,19 +1,14 @@
 openapi: 3.1.0
 info:
   title: LockIn API
-  description: '
-
-    **LockIn** - Peer academic tutoring session booking API.
-
-
-    * Log in with `POST /auth/login`, then click **Authorize** and paste the `accessToken`.
-
-    * State-changing operations require an `Idempotency-Key` header.
-
-    * Errors use RFC 9457 `application/problem+json` with a stable `code`.
-
-    '
-  version: 1.0.0
+  description: "\n**LockIn** - Peer academic tutoring session booking API.\n\n* Log\
+    \ in with `POST /auth/login`, then click **Authorize** and paste the `accessToken`.\n\
+    * State-changing operations require an `Idempotency-Key` header.\n* Errors use\
+    \ RFC 9457 `application/problem+json` with a stable `code`.\n* **v1.1 (backward\
+    \ compatible):** optional `blockCount` (1-4) on booking reserves contiguous\n\
+    \  slots atomically; receipts gain `blockCount`, `appointmentIds`, `slotIds`.\
+    \ v1.0 clients are unaffected.\n"
+  version: 1.1.0
 paths:
   /auth/login:
     post:
@@ -526,7 +521,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
-          description: slot_already_booked, slot_in_past or insufficient_credits
+          description: slot_already_booked, slot_in_past, block_unavailable or insufficient_credits
           content:
             application/problem+json:
               schema:
@@ -535,7 +530,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '422':
-          description: Idempotency-Key reused for a different request
+          description: Idempotency-Key reused for a different request, or blockCount
+            out of range
           content:
             application/problem+json:
               schema:
@@ -751,6 +747,15 @@ components:
           - type: 'null'
           title: Studentid
           description: Optional. If sent it MUST equal the token's user id.
+        blockCount:
+          type: integer
+          maximum: 4.0
+          minimum: 1.0
+          title: Blockcount
+          description: 'Added in v1.1 (optional, default 1): book this slot plus the
+            next blockCount-1 contiguous slots (same tutor, course and room) atomically;
+            costs blockCount credits.'
+          default: 1
       additionalProperties: false
       type: object
       title: BookingRequest
@@ -887,6 +892,7 @@ components:
         appointmentId:
           type: string
           title: Appointmentid
+          description: First (or only) appointment
         slotId:
           type: string
           title: Slotid
@@ -896,6 +902,23 @@ components:
         course:
           type: string
           title: Course
+        blockCount:
+          type: integer
+          title: Blockcount
+          description: Added in v1.1
+          default: 1
+        appointmentIds:
+          items:
+            type: string
+          type: array
+          title: Appointmentids
+          description: Added in v1.1
+        slotIds:
+          items:
+            type: string
+          type: array
+          title: Slotids
+          description: Added in v1.1
       additionalProperties: false
       type: object
       required:

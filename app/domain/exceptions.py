@@ -50,6 +50,11 @@ class TooLateToCancel(DomainError):
     title = "Too late to cancel"
 
 
+class BlockUnavailable(DomainError):
+    code = "block_unavailable"
+    title = "Not enough contiguous open slots for this block"
+
+
 class InsufficientCredits(DomainError):
     code = "insufficient_credits"
     title = "Not enough campus credits"
