@@ -37,6 +37,20 @@ IdemKey = Annotated[str, Header(alias="Idempotency-Key", description=(
     "the side effect; it replays the original response."))]
 
 
+# ----------------------------------------------------------------- health
+@router.get("/health/live", tags=["health"])
+def live():
+    """Liveness: the process is up and serving requests (no dependencies checked)."""
+    return {"status": "ok"}
+
+
+@router.get("/health/ready", tags=["health"], responses=problems(r503="database unreachable"))
+def ready(service: Service):
+    """Readiness: the service can do useful work (database reachable)."""
+    service.check_ready()
+    return {"status": "ready"}
+
+
 # ------------------------------------------------------------------- auth
 @router.post("/auth/login", response_model=TokenResponse, tags=["auth"],
              responses=problems(r401="invalid credentials"))

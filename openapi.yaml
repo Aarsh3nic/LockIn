@@ -4,12 +4,49 @@ info:
   description: "\n**LockIn** - Peer academic tutoring session booking API.\n\n* Log\
     \ in with `POST /auth/login`, then click **Authorize** and paste the `accessToken`.\n\
     * State-changing operations require an `Idempotency-Key` header.\n* Errors use\
-    \ RFC 9457 `application/problem+json` with a stable `code`.\n* **v1.1 (backward\
-    \ compatible):** optional `blockCount` (1-4) on booking reserves contiguous\n\
+    \ RFC 9457 `application/problem+json` with a stable `code`.\n* Send `X-Correlation-ID`\
+    \ (or get a generated one back) to trace a request through the logs.\n* **v1.1\
+    \ (backward compatible):** optional `blockCount` (1-4) on booking reserves contiguous\n\
     \  slots atomically; receipts gain `blockCount`, `appointmentIds`, `slotIds`.\
     \ v1.0 clients are unaffected.\n"
   version: 1.1.0
 paths:
+  /health/live:
+    get:
+      tags:
+      - health
+      summary: Live
+      description: 'Liveness: the process is up and serving requests (no dependencies
+        checked).'
+      operationId: live_health_live_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /health/ready:
+    get:
+      tags:
+      - health
+      summary: Ready
+      description: 'Readiness: the service can do useful work (database reachable).'
+      operationId: ready_health_ready_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '503':
+          description: database unreachable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /auth/login:
     post:
       tags:
@@ -871,6 +908,11 @@ components:
           - type: string
           - type: 'null'
           title: Instance
+        correlationId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Correlationid
         errors:
           anyOf:
           - items:
@@ -1082,3 +1124,4 @@ tags:
 - name: users
 - name: slots
 - name: appointments
+- name: health

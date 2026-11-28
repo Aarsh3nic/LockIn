@@ -108,6 +108,7 @@ class ProblemDetails(BaseModel):
     code: str
     detail: str | None = None
     instance: str | None = None
+    correlationId: str | None = None
     errors: list[dict] | None = None
 
 

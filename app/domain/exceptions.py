@@ -75,6 +75,11 @@ class IdempotencyKeyReused(DomainError):
     title = "Idempotency-Key was already used for a different request"
 
 
+class ServiceUnavailable(DomainError):
+    code = "not_ready"
+    title = "Service is not ready"
+
+
 class NotificationError(Exception):
     """Raised by a Notifier adapter when the foreign service call fails.
     permanent=True  -> retrying cannot help (e.g. 400 bad request): dead-letter now.

@@ -15,6 +15,7 @@ import signal
 import threading
 
 from app.config import get_worker_settings
+from app.logging_config import configure_logging
 from app.data.database import make_engine, make_session_factory
 from app.data.notifier import HttpNotifier
 from app.data.repositories import SqlAlchemyUnitOfWork
@@ -39,7 +40,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="LockIn outbox worker")
     ap.add_argument("--once", action="store_true", help="process due messages once and exit")
     args = ap.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    configure_logging()
     relay, poll = build_relay()
 
     if args.once:

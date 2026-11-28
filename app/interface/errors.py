@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.context import current_correlation_id
 from app.domain import exceptions as ex
 
 from .auth import AuthError
@@ -29,6 +30,7 @@ STATUS_BY_ERROR: dict[type[ex.DomainError], int] = {
     ex.IdempotencyKeyRequired: 400,
     ex.IdempotencyKeyReused: 422,
     ex.ValidationFailure: 422,
+    ex.ServiceUnavailable: 503,
 }
 
 
@@ -36,7 +38,7 @@ def problem(request: Request, status: int, code: str, title: str, detail: str,
             headers: dict | None = None, **extra) -> JSONResponse:
     body = {"type": f"{PROBLEM_BASE}/{code.replace('_', '-')}", "title": title,
             "status": status, "code": code, "detail": detail,
-            "instance": request.url.path, **extra}
+            "instance": request.url.path, "correlationId": current_correlation_id(), **extra}
     return JSONResponse(body, status_code=status, media_type="application/problem+json",
                         headers=headers)
 

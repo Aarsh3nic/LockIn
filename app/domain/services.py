@@ -10,8 +10,10 @@ import re
 from datetime import datetime, timedelta
 from typing import Callable
 
+from app.context import current_correlation_id
+
 from .exceptions import (
-    AppointmentNotFound, BlockUnavailable, ForbiddenAccess, IdempotencyKeyRequired, IdempotencyKeyReused,
+    AppointmentNotFound, BlockUnavailable, ForbiddenAccess, ServiceUnavailable, IdempotencyKeyRequired, IdempotencyKeyReused,
     InsufficientCredits, InvalidAppointmentState, InvalidCredentials, SlotAlreadyBooked,
     SlotNotFound, TooLateToCancel, ValidationFailure,
 )
@@ -32,6 +34,15 @@ MAX_HISTORY = 200
 class LockInService:
     def __init__(self, uow_factory: Callable[[], UnitOfWork]):
         self._uow_factory = uow_factory
+
+    # ---------------------------------------------------------------- health
+    def check_ready(self) -> None:
+        """Readiness: can we reach the database? (Liveness needs no check at all.)"""
+        try:
+            with self._uow_factory() as uow:
+                uow.ping()
+        except Exception as exc:
+            raise ServiceUnavailable("Database is not reachable") from exc
 
     # ------------------------------------------------------------------ auth
     def authenticate(self, username: str, password: str) -> User:
@@ -189,7 +200,8 @@ class LockInService:
                 appointments.append(appointment)
                 self._record(uow, student_id, -BOOKING_COST_CREDITS, CreditReason.HOLD, appointment.id)
                 # Foreign call is NOT made here: we only record the intent (transactional outbox).
-                uow.outbox.add(OutboxMessage.for_appointment(EventType.SESSION_BOOKED, appointment, s))
+                uow.outbox.add(OutboxMessage.for_appointment(
+                    EventType.SESSION_BOOKED, appointment, s, current_correlation_id()))
             first = appointments[0]
             receipt = AppointmentReceipt(
                 appointment_id=first.id, slot_id=slot.id, student_id=student_id,
@@ -242,7 +254,8 @@ class LockInService:
             uow.slots.release(slot.id)                  # slot is bookable again
             uow.users.credit(user_id, BOOKING_COST_CREDITS, 0.0)  # refund
             self._record(uow, user_id, BOOKING_COST_CREDITS, CreditReason.REFUND, appointment.id)
-            uow.outbox.add(OutboxMessage.for_appointment(EventType.SESSION_CANCELLED, appointment, slot))
+            uow.outbox.add(OutboxMessage.for_appointment(
+                EventType.SESSION_CANCELLED, appointment, slot, current_correlation_id()))
             uow.commit()
             return AppointmentReceipt(
                 appointment_id=appointment.id, slot_id=slot.id, student_id=user_id,

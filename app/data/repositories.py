@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 
-from sqlalchemy import and_, select, update
+from sqlalchemy import and_, select, text, update
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from app.domain.models import (
@@ -334,3 +334,6 @@ class SqlAlchemyUnitOfWork:
     def commit(self):
         self.session.commit()
         self._committed = True
+
+    def ping(self):
+        self.session.execute(text("SELECT 1"))

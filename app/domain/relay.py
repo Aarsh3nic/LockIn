@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Callable
 
+from app.context import correlation_id
+
 from .exceptions import NotificationError
 from .models import OutboxMessage, utcnow
 from .ports import Notifier, UnitOfWork
@@ -74,6 +76,7 @@ class OutboxRelay:
                 return
             uow.commit()
         attempt = msg.attempts + 1
+        correlation_id.set(msg.correlation_id)   # worker logs carry the original request's id
         ctx = {"outbox_id": msg.id, "event": msg.event_type.value, "attempt": attempt,
                "correlation_id": msg.correlation_id}
         try:                                                   # 2. call (no transaction open)
