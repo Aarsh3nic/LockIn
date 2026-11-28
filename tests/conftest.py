@@ -34,9 +34,21 @@ from app.main import app  # noqa: E402
 PASSWORD = "pw-for-tests"
 
 
+# Every (method, path, status, content-type, body) the suite sees; validated against
+# openapi.yaml at the end by tests/test_zz_contract.py.
+RECORDED: list[tuple] = []
+
+
+def _record(response):
+    response.read()
+    RECORDED.append((response.request.method, response.request.url.path, response.status_code,
+                     response.headers.get("content-type"), response.content))
+
+
 @pytest.fixture(scope="session")
 def client():
     with TestClient(app) as c:
+        c.event_hooks = {"request": [], "response": [_record]}
         yield c
 
 
