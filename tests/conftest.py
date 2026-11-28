@@ -15,6 +15,7 @@ _tmp = Path(tempfile.mkdtemp(prefix="lockin-test-"))
 os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL") or f"sqlite:///{_tmp / 'test.db'}"
 os.environ["JWT_SECRET"] = "test-secret-test-secret-test-secret"
 os.environ["SEED_PASSWORD"] = "pw-for-tests"
+os.environ["BOOKING_RATE_BURST"] = "100000"   # functional tests book a lot; the limiter has its own tests
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402

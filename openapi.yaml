@@ -576,6 +576,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: 'rate_limited: too many booking requests (see Retry-After)'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /appointments/{appointment_id}/complete:
     post:
       tags:

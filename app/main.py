@@ -13,6 +13,7 @@ from app.data.repositories import SqlAlchemyUnitOfWork
 from app.domain.services import LockInService
 from app.interface.errors import register_error_handlers
 from app.interface.middleware import CorrelationIdMiddleware
+from app.interface.rate_limit import TokenBucketLimiter
 from app.interface.routes import router
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -43,6 +44,8 @@ def create_app() -> FastAPI:
     )
     app.state.settings = settings
     app.state.service = LockInService(lambda: SqlAlchemyUnitOfWork(session_factory))
+    app.state.booking_limiter = TokenBucketLimiter(settings.booking_rate_per_minute,
+                                                   settings.booking_rate_burst)
 
     register_error_handlers(app)
     app.add_middleware(CorrelationIdMiddleware)

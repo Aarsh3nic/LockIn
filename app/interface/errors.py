@@ -11,6 +11,7 @@ from app.context import current_correlation_id
 from app.domain import exceptions as ex
 
 from .auth import AuthError
+from .rate_limit import RateLimited
 
 log = logging.getLogger("lockin")
 PROBLEM_BASE = "https://lockin.example/problems"
@@ -52,6 +53,11 @@ def register_error_handlers(app: FastAPI) -> None:
     async def auth_error(request: Request, exc: AuthError):
         return problem(request, 401, "unauthorized", "Authentication required", str(exc),
                        headers={"WWW-Authenticate": "Bearer"})
+
+    @app.exception_handler(RateLimited)
+    async def rate_limited(request: Request, exc: RateLimited):
+        return problem(request, 429, "rate_limited", "Too many requests", str(exc),
+                       headers={"Retry-After": str(exc.retry_after)})
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):

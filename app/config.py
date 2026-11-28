@@ -21,6 +21,8 @@ class Settings:
     jwt_secret: str
     jwt_expire_minutes: int
     seed_password: str
+    booking_rate_per_minute: float
+    booking_rate_burst: int
 
 
 @dataclass(frozen=True)
@@ -59,4 +61,6 @@ def get_settings() -> Settings:
         jwt_secret=secret,
         jwt_expire_minutes=int(os.getenv("JWT_EXPIRE_MINUTES", "60")),
         seed_password=os.getenv("SEED_PASSWORD", "lockin-demo"),
+        booking_rate_per_minute=float(os.getenv("BOOKING_RATE_PER_MINUTE", "20")),
+        booking_rate_burst=int(os.getenv("BOOKING_RATE_BURST", "5")),
     )

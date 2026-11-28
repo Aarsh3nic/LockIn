@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from app.domain.services import LockInService
 
 from .auth import create_token, current_user_id
+from .rate_limit import booking_rate_limit
 from .schemas import (
     AppointmentOut, BookingRequest, CreditsOut, CreditTransactionOut, LoginRequest,
     ProblemDetails, ReceiptOut, SlotCreate, SlotOut, SlotUpdate, TokenResponse,
@@ -136,7 +137,8 @@ BOOK_RESPONSES = {
     **problems(r400="Idempotency-Key missing", r401="unauthenticated",
                r403="not a student / studentId mismatch", r404="slot not found",
                r409="slot_already_booked, slot_in_past, block_unavailable or insufficient_credits",
-               r422="Idempotency-Key reused for a different request, or blockCount out of range"),
+               r422="Idempotency-Key reused for a different request, or blockCount out of range",
+               r429="rate_limited: too many booking requests (see Retry-After)"),
     201: {"description": "Booked, or a replay of an identical earlier request",
           "headers": {"Idempotent-Replayed": {
               "description": "'true' when this is a replayed response",
@@ -145,7 +147,8 @@ BOOK_RESPONSES = {
 
 
 @router.post("/slots/{slot_id}/appointments", response_model=ReceiptOut, status_code=201,
-             tags=["appointments"], responses=BOOK_RESPONSES)
+             tags=["appointments"], responses=BOOK_RESPONSES,
+             dependencies=[Depends(booking_rate_limit)])
 def book_slot(slot_id: str, idempotency_key: IdemKey, user_id: UserId, service: Service,
               response: Response, body: BookingRequest | None = None):
     """Book a slot. State-changing and idempotent (see the Idempotency-Key header)."""
