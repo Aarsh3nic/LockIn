@@ -11,7 +11,7 @@ from app.domain.services import LockInService
 from .auth import create_token, current_user_id
 from .rate_limit import booking_rate_limit
 from .schemas import (
-    AppointmentOut, BookingRequest, CreditsOut, CreditTransactionOut, LoginRequest,
+    AppointmentOut, BookingRequest, CreditsOut, CreditTransactionOut, HealthOut, LoginRequest,
     ProblemDetails, ReceiptOut, SlotCreate, SlotOut, SlotUpdate, TokenResponse,
     appointment_out, credit_tx_out, credits_out, receipt_out, slot_out,
 )
@@ -39,13 +39,14 @@ IdemKey = Annotated[str, Header(alias="Idempotency-Key", description=(
 
 
 # ----------------------------------------------------------------- health
-@router.get("/health/live", tags=["health"])
+@router.get("/health/live", response_model=HealthOut, tags=["health"])
 def live():
     """Liveness: the process is up and serving requests (no dependencies checked)."""
     return {"status": "ok"}
 
 
-@router.get("/health/ready", tags=["health"], responses=problems(r503="database unreachable"))
+@router.get("/health/ready", response_model=HealthOut, tags=["health"],
+            responses=problems(r503="database unreachable"))
 def ready(service: Service):
     """Readiness: the service can do useful work (database reachable)."""
     service.check_ready()

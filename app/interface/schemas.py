@@ -100,6 +100,10 @@ class CreditTransactionOut(ApiModel):
     created_at: datetime
 
 
+class HealthOut(BaseModel):
+    status: str
+
+
 class ProblemDetails(BaseModel):
     """RFC 9457 problem details."""
     type: str

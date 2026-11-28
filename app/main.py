@@ -12,6 +12,7 @@ from app.data.database import make_engine, make_session_factory
 from app.data.repositories import SqlAlchemyUnitOfWork
 from app.domain.services import LockInService
 from app.interface.errors import register_error_handlers
+from app.interface import openapi as contract
 from app.interface.middleware import CorrelationIdMiddleware
 from app.interface.rate_limit import TokenBucketLimiter
 from app.interface.routes import router
@@ -50,6 +51,7 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.add_middleware(CorrelationIdMiddleware)
     app.include_router(router)
+    contract.install(app)
 
     @app.get("/", include_in_schema=False)
     def root():
