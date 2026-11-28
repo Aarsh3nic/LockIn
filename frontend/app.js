@@ -114,8 +114,28 @@ async function loadAppointments() {
   });
 }
 
+const REASON_LABEL = {
+  allocation: "Credits allocated",
+  hold: "Booked a session",
+  refund: "Cancelled, credit refunded",
+  release: "Session completed, credit earned",
+};
+
+async function loadHistory() {
+  const rows = await api("GET", "/users/me/credits/history?limit=20");
+  const box = $("history");
+  box.replaceChildren();
+  if (!rows.length) box.append(el("div", { class: "empty" }, "No credit movements yet."));
+  rows.forEach((t) => {
+    const sign = t.amount > 0 ? "+" + t.amount : String(t.amount);
+    box.append(itemRow(
+      (REASON_LABEL[t.reason] || t.reason) + " " + sign,
+      fmt(t.createdAt) + " · balance " + t.balanceAfter + (t.appointmentId ? " · " + t.appointmentId : "")));
+  });
+}
+
 async function refresh() {
-  await Promise.all([loadBalance(), loadSlots(), loadAppointments()]);
+  await Promise.all([loadBalance(), loadSlots(), loadAppointments(), loadHistory()]);
 }
 
 async function book(slot) {
