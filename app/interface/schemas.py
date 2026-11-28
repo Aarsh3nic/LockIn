@@ -4,7 +4,9 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from app.domain.models import AppointmentReceipt, AppointmentView, TutorSlot, User
+from app.domain.models import (
+    AppointmentReceipt, AppointmentView, CreditTransaction, TutorSlot, User,
+)
 
 
 class ApiModel(BaseModel):
@@ -81,6 +83,15 @@ class CreditsOut(ApiModel):
     hours_earned: float
 
 
+class CreditTransactionOut(ApiModel):
+    id: int
+    amount: int = Field(description="Signed: positive adds credits, negative removes them")
+    reason: str = Field(description="allocation | hold | release | refund")
+    appointment_id: str | None
+    balance_after: int
+    created_at: datetime
+
+
 class ProblemDetails(BaseModel):
     """RFC 9457 problem details."""
     type: str
@@ -114,3 +125,9 @@ def appointment_out(v: AppointmentView) -> AppointmentOut:
 def credits_out(u: User) -> CreditsOut:
     return CreditsOut(user_id=u.id, display_name=u.display_name, role=u.role.value,
                       credits=u.credits, hours_earned=u.hours_earned)
+
+
+def credit_tx_out(tx: CreditTransaction) -> CreditTransactionOut:
+    return CreditTransactionOut(id=tx.id, amount=tx.amount, reason=tx.reason.value,
+                                appointment_id=tx.appointment_id, balance_after=tx.balance_after,
+                                created_at=tx.created_at)

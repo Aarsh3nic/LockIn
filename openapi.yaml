@@ -73,6 +73,53 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
       security:
       - HTTPBearer: []
+  /users/me/credits/history:
+    get:
+      tags:
+      - users
+      summary: My Credit History
+      description: 'The caller''s credit ledger: every hold, refund, release and allocation.'
+      operationId: my_credit_history_users_me_credits_history_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          description: 1-200, newest first
+          default: 50
+          title: Limit
+        description: 1-200, newest first
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CreditTransactionOut'
+                title: Response My Credit History Users Me Credits History Get
+        '401':
+          description: missing or invalid token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: invalid limit
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /users/me/appointments:
     get:
       tags:
@@ -707,6 +754,41 @@ components:
       additionalProperties: false
       type: object
       title: BookingRequest
+    CreditTransactionOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        amount:
+          type: integer
+          title: Amount
+          description: 'Signed: positive adds credits, negative removes them'
+        reason:
+          type: string
+          title: Reason
+          description: allocation | hold | release | refund
+        appointmentId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Appointmentid
+        balanceAfter:
+          type: integer
+          title: Balanceafter
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      - amount
+      - reason
+      - appointmentId
+      - balanceAfter
+      - createdAt
+      title: CreditTransactionOut
     CreditsOut:
       properties:
         userId:

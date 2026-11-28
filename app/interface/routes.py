@@ -10,9 +10,9 @@ from app.domain.services import LockInService
 
 from .auth import create_token, current_user_id
 from .schemas import (
-    AppointmentOut, BookingRequest, CreditsOut, LoginRequest, ProblemDetails, ReceiptOut,
-    SlotCreate, SlotOut, SlotUpdate, TokenResponse,
-    appointment_out, credits_out, receipt_out, slot_out,
+    AppointmentOut, BookingRequest, CreditsOut, CreditTransactionOut, LoginRequest,
+    ProblemDetails, ReceiptOut, SlotCreate, SlotOut, SlotUpdate, TokenResponse,
+    appointment_out, credit_tx_out, credits_out, receipt_out, slot_out,
 )
 
 router = APIRouter()
@@ -53,6 +53,15 @@ def login(body: LoginRequest, request: Request, service: Service):
             responses=problems(r401="missing or invalid token"))
 def my_credits(user_id: UserId, service: Service):
     return credits_out(service.get_account(user_id))
+
+
+@router.get("/users/me/credits/history", response_model=list[CreditTransactionOut],
+            tags=["users"], responses=problems(r401="missing or invalid token",
+                                               r422="invalid limit"))
+def my_credit_history(user_id: UserId, service: Service,
+                      limit: Annotated[int, Query(description="1-200, newest first")] = 50):
+    """The caller's credit ledger: every hold, refund, release and allocation."""
+    return [credit_tx_out(t) for t in service.get_credit_history(user_id, limit)]
 
 
 @router.get("/users/me/appointments", response_model=list[AppointmentOut], tags=["users"],
