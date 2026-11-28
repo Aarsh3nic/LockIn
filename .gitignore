@@ -11,3 +11,6 @@ venv/
 .idea/
 .vscode/
 Proposal Files/
+
+# personal study notes (not for submission)
+PERSONAL_GUIDE.md
