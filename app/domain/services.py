@@ -17,8 +17,8 @@ from .exceptions import (
 )
 from .models import (
     BOOKING_COST_CREDITS, SLOT_MINUTES, Appointment, AppointmentReceipt, AppointmentStatus,
-    AppointmentView, IdempotencyRecord, Role, SlotStatus, TutorSlot, User, ensure_utc,
-    new_id, utcnow,
+    AppointmentView, CreditReason, CreditTransaction, IdempotencyRecord, Role, SlotStatus,
+    TutorSlot, User, ensure_utc, new_id, utcnow,
 )
 from .ports import UnitOfWork
 from .security import verify_password
@@ -26,6 +26,7 @@ from .security import verify_password
 COURSE_CODE_RE = re.compile(r"^[A-Z]{2,5} \d{3}[A-Z]?$")  # e.g. "MATH 204"
 MAX_LOCATION_LEN = 200
 MAX_KEY_LEN = 128
+MAX_HISTORY = 200
 
 
 class LockInService:
@@ -176,6 +177,7 @@ class LockInService:
 
             appointment = Appointment(id=new_id("a"), slot_id=slot.id, student_id=student_id)
             uow.appointments.add(appointment)
+            self._record(uow, student_id, -BOOKING_COST_CREDITS, CreditReason.HOLD, appointment.id)
             receipt = AppointmentReceipt(
                 appointment_id=appointment.id, slot_id=slot.id, student_id=student_id,
                 status=appointment.status.value, course_code=slot.course_code)
@@ -206,6 +208,7 @@ class LockInService:
                 raise InvalidAppointmentState("Appointment was changed by another request")
             uow.slots.release(slot.id)                  # slot is bookable again
             uow.users.credit(user_id, BOOKING_COST_CREDITS, 0.0)  # refund
+            self._record(uow, user_id, BOOKING_COST_CREDITS, CreditReason.REFUND, appointment.id)
             uow.commit()
             return AppointmentReceipt(
                 appointment_id=appointment.id, slot_id=slot.id, student_id=user_id,
@@ -236,6 +239,7 @@ class LockInService:
                     AppointmentStatus.COMPLETED.value):
                 raise InvalidAppointmentState("Appointment was changed by another request")
             uow.users.credit(tutor_id, BOOKING_COST_CREDITS, slot.duration_minutes / 60)
+            self._record(uow, tutor_id, BOOKING_COST_CREDITS, CreditReason.RELEASE, appointment.id)
             receipt = AppointmentReceipt(
                 appointment_id=appointment.id, slot_id=slot.id,
                 student_id=appointment.student_id,
@@ -256,7 +260,25 @@ class LockInService:
                 return uow.appointments.list_for_tutor(user_id)
             return uow.appointments.list_for_student(user_id)
 
+    def get_credit_history(self, user_id: str, limit: int = 50) -> list[CreditTransaction]:
+        """The caller's own ledger, newest first. No user id parameter = nothing to tamper with."""
+        if not 1 <= limit <= MAX_HISTORY:
+            raise ValidationFailure(f"limit must be between 1 and {MAX_HISTORY}")
+        with self._uow_factory() as uow:
+            if uow.users.get(user_id) is None:
+                raise ForbiddenAccess("Account no longer exists")
+            return uow.ledger.list_for_user(user_id, limit)
+
     # ----------------------------------------------------------------- helpers
+    @staticmethod
+    def _record(uow: UnitOfWork, user_id: str, amount: int, reason: CreditReason,
+                appointment_id: str | None) -> None:
+        """Ledger row for a balance change that ALREADY happened in this transaction.
+        Same transaction => if anything later fails, the row rolls back with the change."""
+        uow.ledger.add(CreditTransaction(
+            user_id=user_id, amount=amount, reason=reason, appointment_id=appointment_id,
+            balance_after=uow.users.balance(user_id)))
+
     @staticmethod
     def _valid_key(key: str | None) -> str:
         if key is None or not key.strip():

@@ -9,11 +9,11 @@ from sqlalchemy import and_, select, update
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from app.domain.models import (
-    Appointment, AppointmentStatus, AppointmentView, IdempotencyRecord, Role, SlotStatus,
-    TutorSlot, User, ensure_utc,
+    Appointment, AppointmentStatus, AppointmentView, CreditReason, CreditTransaction,
+    IdempotencyRecord, Role, SlotStatus, TutorSlot, User, ensure_utc,
 )
 
-from .orm import AppointmentRow, IdempotencyRow, SlotRow, UserRow
+from .orm import AppointmentRow, CreditTransactionRow, IdempotencyRow, SlotRow, UserRow
 
 
 def _user(r: UserRow) -> User:
@@ -58,6 +58,11 @@ class SqlUserRepository:
             update(UserRow).where(UserRow.id == user_id)
             .values(credits=UserRow.credits + credits, hours_earned=UserRow.hours_earned + hours)
             .execution_options(synchronize_session=False))
+
+    def balance(self, user_id):
+        # A column SELECT always goes to the database (Session.get could return a cached,
+        # stale object after the bulk UPDATEs above).
+        return self.s.scalar(select(UserRow.credits).where(UserRow.id == user_id))
 
 
 class SqlSlotRepository:
@@ -188,6 +193,27 @@ class SqlIdempotencyRepository:
             created_at=ensure_utc(rec.created_at)))
 
 
+class SqlCreditLedgerRepository:
+    """Append-only ledger: only INSERT and SELECT, never UPDATE or DELETE."""
+
+    def __init__(self, s: Session):
+        self.s = s
+
+    def add(self, tx):
+        self.s.add(CreditTransactionRow(
+            user_id=tx.user_id, amount=tx.amount, reason=tx.reason.value,
+            appointment_id=tx.appointment_id, balance_after=tx.balance_after,
+            created_at=ensure_utc(tx.created_at)))
+
+    def list_for_user(self, user_id, limit):
+        rows = self.s.scalars(
+            select(CreditTransactionRow).where(CreditTransactionRow.user_id == user_id)
+            .order_by(CreditTransactionRow.id.desc()).limit(limit))
+        return [CreditTransaction(user_id=r.user_id, amount=r.amount, reason=CreditReason(r.reason),
+                                  balance_after=r.balance_after, appointment_id=r.appointment_id,
+                                  created_at=ensure_utc(r.created_at), id=r.id) for r in rows]
+
+
 class SqlAlchemyUnitOfWork:
     """One DB transaction. Not committed explicitly => rolled back on exit."""
 
@@ -201,6 +227,7 @@ class SqlAlchemyUnitOfWork:
         self.slots = SqlSlotRepository(self.session)
         self.appointments = SqlAppointmentRepository(self.session)
         self.idempotency = SqlIdempotencyRepository(self.session)
+        self.ledger = SqlCreditLedgerRepository(self.session)
         return self
 
     def __exit__(self, exc_type, exc, tb):

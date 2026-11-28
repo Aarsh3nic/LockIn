@@ -57,6 +57,28 @@ class AppointmentStatus(str, Enum):
     COMPLETED = "completed"
 
 
+class CreditReason(str, Enum):
+    """Why a balance changed. Credits are conserved: a student's HOLD is later either
+    RELEASEd to the tutor (session completed) or REFUNDed (cancelled). Only an
+    ALLOCATION (institution top-up) brings new credits into the system."""
+    ALLOCATION = "allocation"
+    HOLD = "hold"
+    RELEASE = "release"
+    REFUND = "refund"
+
+
+@dataclass
+class CreditTransaction:
+    """One append-only ledger row. sum(amount) per user == that user's balance."""
+    user_id: str
+    amount: int  # signed: + adds credits, - removes
+    reason: CreditReason
+    balance_after: int
+    appointment_id: str | None = None
+    created_at: datetime = field(default_factory=utcnow)
+    id: int | None = None  # assigned by the database (monotonic order)
+
+
 @dataclass
 class User:
     id: str

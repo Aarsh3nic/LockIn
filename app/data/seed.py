@@ -9,11 +9,11 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from app.config import get_settings
-from app.domain.models import Role, utcnow
+from app.domain.models import BOOKING_COST_CREDITS, CreditReason, Role, utcnow
 from app.domain.security import hash_password
 
 from .database import make_engine, make_session_factory
-from .orm import AppointmentRow, SlotRow, UserRow
+from .orm import AppointmentRow, CreditTransactionRow, SlotRow, UserRow
 
 STUDENTS = ["student_a", "student_b", "student_c", "student_d", "student_e",
             "student_f", "student_g", "student_h", "student_i", "student_j"]
@@ -38,6 +38,11 @@ def main() -> None:
         s.add(UserRow(id="u_tutor_2", username="tutor_2", role=Role.TUTOR.value,
                       display_name="Theo Tutor", password_hash=pw, credits=0, hours_earned=0.0))
         s.flush()
+        for name in STUDENTS:  # ledger: every credit in the system starts as an allocation
+            s.add(CreditTransactionRow(user_id=f"u_{name}", amount=STARTING_CREDITS,
+                                       reason=CreditReason.ALLOCATION.value,
+                                       balance_after=STARTING_CREDITS, created_at=utcnow()))
+        s.flush()
 
         now = utcnow().replace(minute=0, second=0, microsecond=0)
 
@@ -57,10 +62,16 @@ def main() -> None:
              timedelta(hours=3), status="booked", version=2)
         s.flush()
 
+        balance = STARTING_CREDITS
         for aid, sid in (("a_demo_1", "s_demo_booked"), ("a_demo_soon", "s_demo_soon")):
             s.add(AppointmentRow(id=aid, slot_id=sid, student_id="u_student_a",
                                  status="confirmed", created_at=utcnow()))
-        s.get(UserRow, "u_student_a").credits = STARTING_CREDITS - 2
+            s.flush()
+            balance -= BOOKING_COST_CREDITS
+            s.add(CreditTransactionRow(user_id="u_student_a", amount=-BOOKING_COST_CREDITS,
+                                       reason=CreditReason.HOLD.value, appointment_id=aid,
+                                       balance_after=balance, created_at=utcnow()))
+        s.get(UserRow, "u_student_a").credits = balance
         s.commit()
     print("Seeded: 10 students, 2 tutors, 7 slots, 2 appointments.")
     print(f"Demo password for every account: {settings.seed_password}")

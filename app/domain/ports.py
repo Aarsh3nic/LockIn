@@ -8,7 +8,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol
 
-from .models import Appointment, AppointmentView, IdempotencyRecord, TutorSlot, User
+from .models import (
+    Appointment, AppointmentView, CreditTransaction, IdempotencyRecord, TutorSlot, User,
+)
 
 
 class UserRepository(Protocol):
@@ -16,6 +18,7 @@ class UserRepository(Protocol):
     def get_by_username(self, username: str) -> User | None: ...
     def debit_credits(self, user_id: str, amount: int) -> bool: ...
     def credit(self, user_id: str, credits: int, hours: float) -> None: ...
+    def balance(self, user_id: str) -> int: ...  # fresh read from the DB (inside the transaction)
 
 
 class SlotRepository(Protocol):
@@ -43,12 +46,19 @@ class IdempotencyRepository(Protocol):
     def add(self, record: IdempotencyRecord) -> None: ...
 
 
+class CreditLedgerRepository(Protocol):
+    """Append-only: there is deliberately no update or delete method."""
+    def add(self, tx: CreditTransaction) -> None: ...
+    def list_for_user(self, user_id: str, limit: int) -> list[CreditTransaction]: ...
+
+
 class UnitOfWork(Protocol):
     """One database transaction. Leaving the `with` block without commit() rolls back."""
     users: UserRepository
     slots: SlotRepository
     appointments: AppointmentRepository
     idempotency: IdempotencyRepository
+    ledger: CreditLedgerRepository
 
     def __enter__(self) -> "UnitOfWork": ...
     def __exit__(self, exc_type, exc, tb) -> None: ...
