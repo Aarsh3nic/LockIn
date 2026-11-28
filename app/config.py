@@ -61,6 +61,6 @@ def get_settings() -> Settings:
         jwt_secret=secret,
         jwt_expire_minutes=int(os.getenv("JWT_EXPIRE_MINUTES", "60")),
         seed_password=os.getenv("SEED_PASSWORD", "lockin-demo"),
-        booking_rate_per_minute=float(os.getenv("BOOKING_RATE_PER_MINUTE", "20")),
-        booking_rate_burst=int(os.getenv("BOOKING_RATE_BURST", "5")),
+        booking_rate_per_minute=float(os.getenv("BOOKING_RATE_PER_MINUTE", "30")),
+        booking_rate_burst=int(os.getenv("BOOKING_RATE_BURST", "10")),
     )

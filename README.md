@@ -103,7 +103,7 @@ All configuration comes from environment variables (no secrets in code); `.env` 
 | `JWT_SECRET` | *required, ≥16 chars (32+ recommended)* | API | Token signing key; the API refuses to start without it |
 | `JWT_EXPIRE_MINUTES` | `60` | API | Token lifetime |
 | `SEED_PASSWORD` | `lockin-demo` | seed | Password of the demo accounts |
-| `BOOKING_RATE_PER_MINUTE` / `BOOKING_RATE_BURST` | `20` / `5` | API | Per-user booking rate limit |
+| `BOOKING_RATE_PER_MINUTE` / `BOOKING_RATE_BURST` | `30` / `10` | API | Per-user booking rate limit (token bucket) |
 | `LOG_LEVEL` | `INFO` | API, worker | JSON log verbosity |
 | `NOTIFIER_URL` | `http://localhost:9000` | worker | External notification provider |
 | `NOTIFIER_TIMEOUT_SECONDS` | `2` | worker | Timeout per call |
@@ -292,7 +292,7 @@ The external provider (`mock_notifier/`) is a separate service that shares no co
 - **Health:** `GET /health/live` (process up) and `GET /health/ready` (database reachable, else 503 `not_ready`). The Docker `HEALTHCHECK` probes readiness, and the worker starts only once the API is healthy.
 - **Structured logs:** one JSON object per line from the API (`lockin.http`, one line per request with method, path, status and duration) and the worker (`lockin.relay`, one line per delivery attempt). Request bodies are never logged.
 - **Correlation id:** taken from `X-Correlation-ID` (validated) or generated. It is returned in the response header and error bodies, stored on the outbox row, restored by the worker, and sent to the provider.
-- **Rate limit:** a per-user token bucket on `POST /slots/{id}/appointments` (burst 5, 20/min) returns 429 `rate_limited` with `Retry-After`.
+- **Rate limit:** a per-user token bucket on `POST /slots/{id}/appointments` (burst 10, 30/min) returns 429 `rate_limited` with `Retry-After`.
 - **Timeout + retry with backoff** on the foreign call (§8).
 
 ---
