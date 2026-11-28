@@ -38,7 +38,7 @@ def test_no_token_is_401(client):
 
 
 def test_forged_token_is_401(client):
-    forged = jwt.encode({"sub": "u_student_a", "exp": 9999999999}, "attacker-secret-attacker-secret", "HS256")
+    forged = jwt.encode({"sub": "u_student_a", "exp": 9999999999}, "attacker-secret-attacker-secret-0123456789", "HS256")
     assert client.get("/users/me/credits", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
 
 
