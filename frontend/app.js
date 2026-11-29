@@ -94,9 +94,19 @@ async function loadSlots() {
   });
 }
 
+// One row per slot and student: a live booking replaces older cancelled ones.
+function onePerSlot(list) {
+  const rows = new Map();
+  list.forEach((a) => {
+    const key = a.slotId + "|" + a.studentId;
+    if (!rows.has(key) || a.status !== "cancelled") rows.set(key, a);
+  });
+  return [...rows.values()];
+}
+
 async function loadAppointments() {
   $("appointments-title").textContent = session.role === "tutor" ? "Bookings on my slots" : "My appointments";
-  const list = await api("GET", "/users/me/appointments");
+  const list = onePerSlot(await api("GET", "/users/me/appointments"));
   const box = $("appointments");
   box.replaceChildren();
   if (!list.length) box.append(el("div", { class: "empty" }, "Nothing here yet."));
