@@ -16,6 +16,7 @@ every response produced by the pytest suite (tests/test_zz_contract.py).
 from __future__ import annotations
 
 import json
+import random
 import re
 import sys
 import uuid
@@ -111,7 +112,9 @@ def main() -> int:
     call("POST", "/auth/login", json={"username": "x", "password": "y", "extra": 1})
     tutor, stu, other, tutor2 = login("tutor_1"), login("student_h"), login("student_i"), login("tutor_2")
 
-    start = (datetime.now(timezone.utc) + timedelta(days=30)).replace(minute=0, second=0, microsecond=0)
+    # A random free hour, so reruns don't clash with the tutor's earlier slots (409 schedule_conflict).
+    start = (datetime.now(timezone.utc) + timedelta(days=30, hours=2 * random.randrange(5000))
+             ).replace(minute=0, second=0, microsecond=0)
     slots = []
     for i in range(3):
         t = (start + timedelta(minutes=15 * i)).isoformat().replace("+00:00", "Z")

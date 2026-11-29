@@ -9,6 +9,7 @@ slot ends as status=booked / version=2, and exactly ONE credit was charged in to
 Exit code 0 = protected, 1 = race NOT prevented, 2 = inconclusive (rate-limited, retry later).
 """
 import os
+import random
 import sys
 import threading
 import uuid
@@ -39,7 +40,8 @@ def credits(tok: dict) -> int:
 
 def main() -> int:
     tutor = login("tutor_1")
-    start = (datetime.now(timezone.utc) + timedelta(days=3)).replace(microsecond=0)
+    # A random hour, so reruns don't clash with the tutor's earlier slots (409 schedule_conflict).
+    start = (datetime.now(timezone.utc) + timedelta(days=3, hours=2 * random.randrange(5000))).replace(microsecond=0)
     r = requests.post(f"{BASE}/slots", headers=auth(tutor), timeout=15, json={
         "courseCode": "MATH 204", "location": "Concurrency test room",
         "startTime": start.isoformat().replace("+00:00", "Z")})

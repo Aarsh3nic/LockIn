@@ -75,7 +75,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -X PATCH "$B/slots/s_demo_math1" \
      -H "Authorization: Bearer $T1" -H 'Content-Type: application/json' -d '{"location":"Room 9"}'
 
 step "14. tutor_1 publishes a new slot  -> 201"
-START=$(python3 -c "import datetime as d; print((d.datetime.now(d.timezone.utc)+d.timedelta(days=10)).strftime('%Y-%m-%dT%H:00:00Z'))")
+# random free hour, so a rerun doesn't clash with the slot published last time (409 schedule_conflict)
+START=$(python3 -c "import datetime as d, random; print((d.datetime.now(d.timezone.utc)+d.timedelta(days=10, hours=2*random.randrange(5000))).strftime('%Y-%m-%dT%H:00:00Z'))")
 curl -s -X POST "$B/slots" -H "Authorization: Bearer $T1" -H 'Content-Type: application/json' \
      -d "{\"courseCode\":\"COMP 352\",\"location\":\"Library, room 5\",\"startTime\":\"$START\"}"; echo
 
