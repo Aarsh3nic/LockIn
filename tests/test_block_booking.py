@@ -74,8 +74,9 @@ def test_partially_booked_block_rolls_back_entirely(client, tokens):
 def test_different_room_breaks_the_block(client, tokens):
     a = run_of_slots(client, tokens, 1, room="Room A")[0]
     t = datetime.fromisoformat(a["startTime"].replace("Z", "+00:00")) + timedelta(minutes=15)
-    client.post("/slots", headers=tokens["tutor_1"], json={
+    r = client.post("/slots", headers=tokens["tutor_1"], json={
         "courseCode": "MATH 205", "location": "Room B", "startTime": t.isoformat().replace("+00:00", "Z")})
+    assert r.status_code == 409 and r.json()["code"] == "schedule_conflict"   # needs a 15-min break
     assert book_block(client, student(client, "student_e"), a, 2).json()["code"] == "block_unavailable"
 
 

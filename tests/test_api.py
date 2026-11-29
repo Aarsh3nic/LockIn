@@ -14,7 +14,13 @@ def iso(delta):
     return (datetime.now(timezone.utc) + delta).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def new_slot(client, tokens, tutor="tutor_1", delta=timedelta(days=5), course="COMP 232"):
+_NEXT = [timedelta(days=10)]
+
+
+def new_slot(client, tokens, tutor="tutor_1", delta=None, course="COMP 232"):
+    if delta is None:  # each slot gets its own hour: a tutor cannot have overlapping slots
+        _NEXT[0] += timedelta(hours=1)
+        delta = _NEXT[0]
     r = client.post("/slots", headers=tokens[tutor],
                     json={"courseCode": course, "location": "Test room", "startTime": iso(delta)})
     assert r.status_code == 201, r.text

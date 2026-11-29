@@ -14,7 +14,7 @@ from app.context import current_correlation_id
 
 from .exceptions import (
     AppointmentNotFound, BlockUnavailable, ForbiddenAccess, ServiceUnavailable, IdempotencyKeyRequired, IdempotencyKeyReused,
-    InsufficientCredits, InvalidAppointmentState, InvalidCredentials, SlotAlreadyBooked,
+    InsufficientCredits, InvalidAppointmentState, InvalidCredentials, ScheduleConflict, SlotAlreadyBooked,
     SlotNotFound, TooLateToCancel, ValidationFailure,
 )
 from .models import (
@@ -97,6 +97,7 @@ class LockInService:
             start = ensure_utc(start_time)
             if start <= now:
                 raise ValidationFailure("startTime must be in the future")
+            self._check_schedule(uow, tutor_id, start, loc)
             slot = TutorSlot(id=new_id("s"), tutor_id=tutor_id, course_code=code, location=loc,
                              start_time=start, duration_minutes=SLOT_MINUTES,
                              tutor_name=tutor.display_name)
@@ -124,6 +125,8 @@ class LockInService:
                 if start <= now:
                     raise ValidationFailure("startTime must be in the future")
                 changes["start_time"] = start
+            self._check_schedule(uow, tutor_id, changes.get("start_time", slot.start_time),
+                                 changes.get("location", slot.location), ignore_id=slot.id)
             # Optimistic lock: fails (0 rows) if a student booked it since we read it.
             if not uow.slots.update_if_open(slot.id, slot.version, changes):
                 raise SlotAlreadyBooked("Slot was booked or changed while you were editing")
@@ -317,6 +320,37 @@ class LockInService:
             return uow.ledger.list_for_user(user_id, limit)
 
     # ----------------------------------------------------------------- helpers
+    @staticmethod
+    def _check_schedule(uow: UnitOfWork, tutor_id: str, start: datetime, location: str,
+                        ignore_id: str | None = None) -> None:
+        """A tutor's schedule rules (one tutor cannot be in two places at once):
+        1. no two slots overlap (starts less than 15 min apart);
+        2. a slot that follows another with less than a 15-min break must be in the SAME room
+           (course may differ);
+        3. at most 4 slots (1 hour) in a row without a 15-min break.
+        Slots of any status except removed count."""
+        start, step = ensure_utc(start), timedelta(minutes=SLOT_MINUTES)
+        window = step * 2 * MAX_BLOCK_COUNT
+        others = [s for s in uow.slots.for_tutor_between(tutor_id, start - window, start + window)
+                  if s.id != ignore_id]
+        for other in others:
+            gap = abs(ensure_utc(other.start_time) - start)
+            if gap < step:
+                raise ScheduleConflict("You already have a slot at this time")
+            if gap < 2 * step and other.location != location:
+                raise ScheduleConflict(
+                    "Back-to-back slots must be in the same room; leave a 15-minute break to change rooms")
+        # Rule 3: walk outwards from the new slot while the next one follows without a break.
+        times = sorted([ensure_utc(s.start_time) for s in others] + [start])
+        i = j = times.index(start)
+        while i > 0 and times[i] - times[i - 1] < 2 * step:
+            i -= 1
+        while j < len(times) - 1 and times[j + 1] - times[j] < 2 * step:
+            j += 1
+        if j - i + 1 > MAX_BLOCK_COUNT:
+            raise ScheduleConflict(
+                f"At most {MAX_BLOCK_COUNT} slots (1 hour) in a row; leave a 15-minute break")
+
     @staticmethod
     def _record(uow: UnitOfWork, user_id: str, amount: int, reason: CreditReason,
                 appointment_id: str | None) -> None:

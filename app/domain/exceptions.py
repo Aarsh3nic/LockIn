@@ -40,6 +40,11 @@ class SlotAlreadyBooked(DomainError):
     title = "Slot already booked"
 
 
+class ScheduleConflict(DomainError):
+    code = "schedule_conflict"
+    title = "Slot clashes with the tutor's other slots"
+
+
 class SlotInPast(DomainError):
     code = "slot_in_past"
     title = "Slot has already started"

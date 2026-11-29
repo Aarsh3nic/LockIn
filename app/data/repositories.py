@@ -100,6 +100,14 @@ class SqlSlotRepository:
         stmt = stmt.order_by(SlotRow.start_time).limit(200)
         return [_slot(r, name) for r, name in self.s.execute(stmt).all()]
 
+    def for_tutor_between(self, tutor_id, start, end):
+        """The tutor's slots (any status except removed) starting within [start, end]."""
+        stmt = (select(SlotRow, UserRow.display_name).join(UserRow, SlotRow.tutor_id == UserRow.id)
+                .where(SlotRow.tutor_id == tutor_id, SlotRow.status != SlotStatus.REMOVED.value,
+                       SlotRow.start_time >= ensure_utc(start), SlotRow.start_time <= ensure_utc(end))
+                .order_by(SlotRow.start_time))
+        return [_slot(r, name) for r, name in self.s.execute(stmt).all()]
+
     def add(self, slot):
         self.s.add(SlotRow(
             id=slot.id, tutor_id=slot.tutor_id, course_code=slot.course_code,

@@ -112,6 +112,7 @@ def get_slot(slot_id: str, service: Service):
 
 @router.post("/slots", response_model=SlotOut, status_code=201, tags=["slots"],
              responses=problems(r401="unauthenticated", r403="not a tutor",
+                                r409="clashes with the tutor's other slots (schedule_conflict)",
                                 r422="validation error"))
 def publish_slot(body: SlotCreate, user_id: UserId, service: Service):
     return slot_out(service.publish_slot(user_id, body.course_code, body.location, body.start_time))
@@ -119,7 +120,8 @@ def publish_slot(body: SlotCreate, user_id: UserId, service: Service):
 
 @router.patch("/slots/{slot_id}", response_model=SlotOut, tags=["slots"],
               responses=problems(r401="unauthenticated", r403="not your slot",
-                                 r404="slot not found", r409="slot already booked",
+                                 r404="slot not found",
+                                 r409="slot already booked, or schedule_conflict",
                                  r422="validation error"))
 def edit_slot(slot_id: str, body: SlotUpdate, user_id: UserId, service: Service):
     return slot_out(service.update_slot(user_id, slot_id, body.location, body.start_time))

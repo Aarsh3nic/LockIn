@@ -24,6 +24,7 @@ STATUS_BY_ERROR: dict[type[ex.DomainError], int] = {
     ex.AppointmentNotFound: 404,
     ex.SlotAlreadyBooked: 409,
     ex.SlotInPast: 409,
+    ex.ScheduleConflict: 409,
     ex.BlockUnavailable: 409,
     ex.TooLateToCancel: 409,
     ex.InsufficientCredits: 409,

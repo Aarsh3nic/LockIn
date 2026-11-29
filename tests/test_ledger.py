@@ -87,7 +87,7 @@ def test_insufficient_credits_writes_nothing(client, tokens, service):
     # student_j spends every remaining credit, then the next booking fails with no ledger row.
     tok = {"student_j": _login(client, "student_j")}
     for i in range(balance(client, tok, "student_j")):
-        slot = new_slot(client, tokens, delta=timedelta(days=8, minutes=15 * i))
+        slot = new_slot(client, tokens, delta=timedelta(days=8, hours=i))
         assert book(client, tok, "student_j", slot).status_code == 201
     slot = new_slot(client, tokens, delta=timedelta(days=9))
     before = service.get_credit_history("u_student_j", 200)

@@ -6,9 +6,13 @@ from app.domain.exceptions import SlotAlreadyBooked
 from app.domain.models import SlotStatus
 
 
+_NEXT = [timedelta(days=4)]
+
+
 def _fresh_slot(service):
+    _NEXT[0] += timedelta(hours=1)   # a tutor cannot have overlapping slots
     return service.publish_slot("u_tutor_1", "MATH 204", "Race room",
-                                datetime.now(timezone.utc) + timedelta(days=4))
+                                datetime.now(timezone.utc) + _NEXT[0])
 
 
 def test_ten_students_one_slot_exactly_one_wins(service):
