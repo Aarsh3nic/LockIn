@@ -39,6 +39,7 @@ LockIn is a back-end service for booking 15-minute peer-tutoring sessions paid w
 | Backward-compatible change | v1.1 adds an optional `blockCount` (1-4) to booking; responses only gain fields. v1.0 clients are unaffected (see §5). |
 | Layering | `app/interface` (HTTP) → `app/domain` (business rules) ← `app/data` (SQL, HTTP adapter). The domain depends only on abstract ports; architecture tests enforce it. |
 | Contended resource | A tutor slot can be booked by exactly one student: optimistic locking with a `version` column; blocks of slots are all-or-nothing. |
+| Tutor schedule rules | A tutor's slots cannot overlap; back-to-back slots must be in the same room (a room change needs a 15-minute break); at most 4 slots (1 hour) in a row. Checked on publish and edit: 409 `schedule_conflict`. |
 | Idempotency | `Idempotency-Key` required on booking and completion; a retry replays the original response and never charges twice. |
 | Authentication / authorization | JWT (HS256) bearer tokens; ownership and role checks in the service layer. |
 | Credit ledger | Append-only `credit_transactions`: every hold, refund, release and allocation, written in the same transaction as the balance change. `GET /users/me/credits/history`; `scripts/show_ledger.py --check` reconciles ledger and balances. |
@@ -47,7 +48,7 @@ LockIn is a back-end service for booking 15-minute peer-tutoring sessions paid w
 | Stability | Per-user token-bucket rate limit on booking (429 + `Retry-After`); timeout, retry and backoff on the foreign call. |
 | Persistence | PostgreSQL or SQLite; four ordered Alembic migrations; data survives restarts. |
 | Deployment | Configuration from the environment only; Docker image with `HEALTHCHECK`, non-root, no debug; Compose runs API, worker, mock provider and PostgreSQL. |
-| Tests | 69 pytest tests, an HTTP race script, a contract checker, and two demo scripts. |
+| Tests | 76 pytest tests, an HTTP race script, a contract checker, and two demo scripts. |
 
 ---
 
@@ -120,7 +121,7 @@ All configuration comes from environment variables (no secrets in code); `.env` 
 
 ### 4.1 Automated
 ```bash
-pytest -q                                          # 69 tests on a temp SQLite DB built by the real migrations
+pytest -q                                          # 76 tests on a temp SQLite DB built by the real migrations
 TEST_DATABASE_URL=postgresql+psycopg2://lockin:lockin@localhost:5432/lockin_test pytest -q   # same on PostgreSQL (empty DB)
 python scripts/export_openapi.py --check           # openapi.yaml matches the code
 ```
@@ -129,6 +130,7 @@ python scripts/export_openapi.py --check           # openapi.yaml matches the co
 | `test_api.py` (21) | auth (bad password, missing/forged/`alg:none` tokens), validation, booking, idempotency, double booking, IDOR, 24 h rule, refunds, tutor ownership, completion |
 | `test_concurrency.py` (2) | 10 threads on one slot: exactly one wins; same-key retry storm: one booking |
 | `test_block_booking.py` (8) | v1.1 `blockCount`: old response shape kept, contiguity, all-or-nothing rollback, replay, overlapping-block race |
+| `test_schedule.py` (7) | tutor schedule rules: overlap, room change needs a break, max 4 in a row, removed slots and other tutors don't count, edits checked too |
 | `test_ledger.py` (9) | one ledger row per movement, none on replay or failure, history isolation |
 | `test_outbox.py` (11) | outbox written in the booking transaction, delivery, backoff timing, dead letter, requeue, exclusive claim, HTTP adapter against the mock provider |
 | `test_observability.py` (8) | liveness, readiness (503 when the DB is down), correlation id end to end, JSON log format |
@@ -212,7 +214,7 @@ Seed slot times are relative to the seed time; reseed before a demo so `a_demo_s
 | 401 | `unauthorized`, `invalid_credentials` |
 | 403 | `forbidden` |
 | 404 | `slot_not_found`, `appointment_not_found`, `not_found` |
-| 409 | `slot_already_booked`, `block_unavailable`, `slot_in_past`, `too_late_to_cancel`, `insufficient_credits`, `invalid_appointment_state` |
+| 409 | `slot_already_booked`, `schedule_conflict`, `block_unavailable`, `slot_in_past`, `too_late_to_cancel`, `insufficient_credits`, `invalid_appointment_state` |
 | 422 | `validation_error` (with `errors`), `idempotency_key_reused` |
 | 429 | `rate_limited` (+ `Retry-After`) |
 | 500 / 503 | `internal_error` (never a stack trace) / `not_ready` |
@@ -340,7 +342,7 @@ lockin-service/
 ├── mock_notifier/app.py          external notification provider (separate service)
 ├── alembic/versions/             001 … 004
 ├── frontend/                     test console (/app/)
-├── tests/                        69 tests (see §4.1)
+├── tests/                        76 tests (see §4.1)
 ├── scripts/                      export_openapi  check_contract  show_ledger  outbox  demo_curl.sh  demo_failure.sh
 ├── test_concurrency.py           HTTP race demonstration
 └── Dockerfile  docker-compose.yml  .env.example  requirements.txt  alembic.ini  pytest.ini
@@ -353,6 +355,7 @@ lockin-service/
 - No TLS in local runs (a reverse proxy would terminate HTTPS); no refresh tokens or token revocation; no login throttling (only booking is rate-limited).
 - The rate limiter keeps its state in process memory, so each API replica limits independently (a shared store such as Redis would fix this).
 - "Append-only" for the ledger is enforced by the application, not by a database trigger.
+- The tutor schedule check reads the tutor's nearby slots, then inserts. Two publishes by the same tutor at the same instant could both pass (a per-tutor lock would fix this). It is not the contended resource: booking is.
 - A tutor completes a session alone; there is no student confirmation or dispute window yet.
 - Outbox and idempotency rows are never purged (a retention job would be needed in production).
 - The notification provider is a mock; a real email/SMS provider would replace `mock_notifier` behind the same `Notifier` port.
